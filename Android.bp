@@ -249,6 +249,10 @@ cc_library_shared {
     header_libs: [
         "bpf_headers",
     ],
+    include_dirs: [
+        // libcutils_headers is not part of NDK (lack of sdk_version)
+        "system/core/libcutils/include",
+    ],
     sdk_version: "current",
     min_sdk_version: "31",
     shared_libs: [
@@ -257,6 +261,7 @@ cc_library_shared {
     ],
     static_libs: [
         "libnetjniutils",
+        "libnl_static",
     ],
     cflags: [
         "-Wall",

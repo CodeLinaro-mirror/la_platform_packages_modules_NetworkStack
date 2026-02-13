@@ -26,6 +26,8 @@ import androidx.annotation.Nullable;
 import com.android.net.module.util.SharedLog;
 import com.android.networkstack.util.NetworkStackUtils;
 
+import java.io.IOException;
+
 /**
  * A controller class for APF (Android Packet Filtering) related operations.
  *
@@ -46,11 +48,10 @@ public class ApfController {
             final int version = (int) caps;
             final int size = (int) (caps >> 32);
             return new ApfCapabilities(version, size, ARPHRD_ETHER);
-        } catch (ErrnoException e) {
-            // Do not log an error if the native API is not implemented.
-            if (e.errno != OsConstants.ENOSYS) {
-                log.e("[Non-HAL API] Cannot get APF capabilities: ", e);
-            }
+        } catch (UnsupportedOperationException e) {
+            return null;
+        } catch (ErrnoException | IOException e) {
+            log.e("[Non-HAL API] Cannot get APF capabilities: ", e);
             return null;
         }
     }
@@ -62,7 +63,9 @@ public class ApfController {
         try {
             NetworkStackUtils.installPacketFilter(ifName, filter);
             return true;
-        } catch (ErrnoException e) {
+        } catch (UnsupportedOperationException e) {
+            return false;
+        } catch (ErrnoException | IOException e) {
             log.e("[Non-HAL API] Failed to install packet filter", e);
             return false;
         }
@@ -74,7 +77,9 @@ public class ApfController {
     public static boolean readPacketFilterRam(String ifName, byte[] output, SharedLog log) {
         try {
             return NetworkStackUtils.readPacketFilterRam(ifName, output);
-        } catch (ErrnoException e) {
+        } catch (UnsupportedOperationException e) {
+            return false;
+        } catch (ErrnoException | IOException e) {
             log.e("[Non-HAL API] Failed to read packet filter RAM", e);
             return false;
         }
