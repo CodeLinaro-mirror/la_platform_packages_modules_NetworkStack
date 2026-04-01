@@ -776,10 +776,6 @@ public abstract class IpClientIntegrationTestCommon {
         mIsSignatureRequiredTest = testMethod.getAnnotation(SignatureRequiredTest.class) != null;
         assumeFalse(testSkipped());
 
-        // Enable replacement of netd usage with netlink in IpClient.
-        setFeatureEnabled(NetworkStackUtils.IPCLIENT_REPLACE_NETD_WITH_NETLINK_VERSION,
-                true /* isIpClientReplaceNetdWithNetlinkEnabled */);
-
         // Set flags based on test method annotations.
         final Flag[] flags = testMethod.getAnnotationsByType(Flag.class);
         for (Flag flag : flags) {
