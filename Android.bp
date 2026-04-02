@@ -56,7 +56,6 @@ java_defaults {
     ],
     static_libs: [
         "androidx.annotation_annotation",
-        "com.android.networkstack.mainline.beta.flags-aconfig-java-deprecated",
         "com.android.networkstack.flags-aconfig-java",
         "modules-utils-build_system",
         "modules-utils-expresslog",
@@ -349,20 +348,6 @@ java_library_static {
         "networkstackprotos",
     ],
     defaults: ["NetworkStackReleaseApiLevel"],
-}
-
-aconfig_declarations {
-    name: "networkstack.mainline.beta.flags.deprecated",
-    package: "com.android.networkstack.mainline.beta",
-    container: "NetworkStack",
-    srcs: ["mainline_beta.aconfig.deprecated"],
-}
-
-java_aconfig_library {
-    name: "com.android.networkstack.mainline.beta.flags-aconfig-java-deprecated",
-    aconfig_declarations: "networkstack.mainline.beta.flags.deprecated",
-    defaults: ["framework-minus-apex-aconfig-java-defaults"],
-    min_sdk_version: "31",
 }
 
 aconfig_declarations {
