@@ -26,7 +26,6 @@ import static android.system.OsConstants.IFA_F_PERMANENT;
 import static android.system.OsConstants.IFA_F_TENTATIVE;
 import static android.system.OsConstants.RT_SCOPE_UNIVERSE;
 
-import static com.android.networkstack.util.NetworkStackUtils.IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION;
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ND_OPTION_PIO;
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ROUTER_ADVERTISEMENT;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_NEWLINK;
@@ -1321,8 +1320,6 @@ public class IpClientTest {
     }
 
     private IpClient prepareDhcp6PdPreferredFlagTest() throws Exception {
-        doReturn(true).when(mDependencies)
-                .isFeatureEnabled(any(), eq(IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION));
         return doProvisioningWithDefaultConfiguration();
     }
 
