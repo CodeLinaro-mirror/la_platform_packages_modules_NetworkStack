@@ -216,12 +216,6 @@ public class NetworkStackUtils {
             "networkmonitor_use_capport_data_in_fallback";
 
     /**
-     * Experiment flag to support parsing PIO P flag(DHCPv6-PD preferred).
-     */
-    public static final String IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION =
-            "ipclient_dhcpv6_pd_preferred_flag_version";
-
-    /**
      * Experiment flag to enable Discovery of Designated Resolvers (DDR).
      * This flag requires networkmonitor_async_privdns_resolution flag.
      */
