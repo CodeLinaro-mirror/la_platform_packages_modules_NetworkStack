@@ -64,8 +64,6 @@ public class Dhcp6PacketDispatcher extends FdEventsReader<Dhcp6PacketDispatcher.
     private static final String TAG = Dhcp6PacketDispatcher.class.getSimpleName();
     protected final String mInterfaceName;
     private final SparseArray<MessageHandler> mMessageHandlers = new SparseArray<>();
-    // Indicate whether to use the control message APIs with ancillary data.
-    private final boolean mUseControlMessageApi;
 
     // The {@link android.system.OsConstants#IPV6_PKTINFO} is only available from
     // Android 15 (API 35). This local definition is used to provide backward compatibility.
@@ -90,10 +88,9 @@ public class Dhcp6PacketDispatcher extends FdEventsReader<Dhcp6PacketDispatcher.
         void handleMessage(@NonNull Dhcp6Packet packet, @Nullable Inet6Address dst);
     }
 
-    public Dhcp6PacketDispatcher(Handler handler, String iface, boolean useControlMessageApi) {
+    public Dhcp6PacketDispatcher(Handler handler, String iface) {
         super(handler, new Payload());
         mInterfaceName = iface;
-        mUseControlMessageApi = useControlMessageApi;
     }
 
     @Override
@@ -165,42 +162,38 @@ public class Dhcp6PacketDispatcher extends FdEventsReader<Dhcp6PacketDispatcher.
     @Override
     protected int readPacket(@NonNull FileDescriptor fd,
             @NonNull Payload packetBuffer) throws Exception {
-        if (mUseControlMessageApi) {
-            final ByteBuffer payload = ByteBuffer.wrap(packetBuffer.mBytes);
+        final ByteBuffer payload = ByteBuffer.wrap(packetBuffer.mBytes);
 
-            // The source address placehodler, will be filled by kernel.
-            final InetSocketAddress msgName = new InetSocketAddress(0);
+        // The source address placehodler, will be filled by kernel.
+        final InetSocketAddress msgName = new InetSocketAddress(0);
 
-            // IPV6_PKTINFO control message placeholder, will be filled by the kernel with the
-            // destination IPv6 address and interface index.
-            final byte[] pktInfo = new byte[Struct.getSize(Ipv6PktInfo.class)];
+        // IPV6_PKTINFO control message placeholder, will be filled by the kernel with the
+        // destination IPv6 address and interface index.
+        final byte[] pktInfo = new byte[Struct.getSize(Ipv6PktInfo.class)];
 
-            // The control message header array, expect to receive one control message:
-            // IPV6_PKTINFO.
-            final ByteBuffer[] msgIov = new ByteBuffer[] { payload };
-            final StructCmsghdr[] msgControl = new StructCmsghdr[1];
-            msgControl[0] = new StructCmsghdr(
-                    IPPROTO_IPV6 /* cmsg_level */,
-                    IPV6_PKTINFO /* cmsg_type */,
-                    pktInfo /* cmsg_data */);
-            final StructMsghdr msghdr = new StructMsghdr(
-                    msgName,
-                    msgIov,
-                    msgControl,
-                    0 /* msgflags */);
+        // The control message header array, expect to receive one control message:
+        // IPV6_PKTINFO.
+        final ByteBuffer[] msgIov = new ByteBuffer[] { payload };
+        final StructCmsghdr[] msgControl = new StructCmsghdr[1];
+        msgControl[0] = new StructCmsghdr(
+                IPPROTO_IPV6 /* cmsg_level */,
+                IPV6_PKTINFO /* cmsg_type */,
+                pktInfo /* cmsg_data */);
+        final StructMsghdr msghdr = new StructMsghdr(
+                msgName,
+                msgIov,
+                msgControl,
+                0 /* msgflags */);
 
-            final int read = Os.recvmsg(fd, msghdr, 0 /* flags */);
-            if (msghdr.msg_control != null) {
-                final StructCmsghdr cmsg = msghdr.msg_control[0];
-                final ByteBuffer pktInfoBuf =
-                        ByteBuffer.wrap(cmsg.cmsg_data, 0, (int) cmsg.cmsg_data.length);
-                final Ipv6PktInfo info = Struct.parse(Ipv6PktInfo.class, pktInfoBuf);
-                packetBuffer.mDstAddr = info.addr;
-            }
-            return read;
-        } else {
-            return Os.read(fd, packetBuffer.mBytes, 0, packetBuffer.mBytes.length);
+        final int read = Os.recvmsg(fd, msghdr, 0 /* flags */);
+        if (msghdr.msg_control != null) {
+            final StructCmsghdr cmsg = msghdr.msg_control[0];
+            final ByteBuffer pktInfoBuf =
+                    ByteBuffer.wrap(cmsg.cmsg_data, 0, (int) cmsg.cmsg_data.length);
+            final Ipv6PktInfo info = Struct.parse(Ipv6PktInfo.class, pktInfoBuf);
+            packetBuffer.mDstAddr = info.addr;
         }
+        return read;
     }
 
     /**

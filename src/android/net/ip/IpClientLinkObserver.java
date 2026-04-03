@@ -159,26 +159,23 @@ public class IpClientLinkObserver {
     /** Configuration parameters for IpClientLinkObserver. */
     public static class Configuration {
         public final int minRdnssLifetime;
-        public final boolean dhcp6AddressRegistrationEnabled;
 
-        public Configuration(int minRdnssLifetime,
-                boolean dhcp6AddressRegistrationEnabled) {
+        public Configuration(int minRdnssLifetime) {
             this.minRdnssLifetime = minRdnssLifetime;
-            this.dhcp6AddressRegistrationEnabled = dhcp6AddressRegistrationEnabled;
         }
 
         /** Returns RTMGRP_* groups enabled by flags */
         public int getFlaggedBindGroups() {
             int groups = 0;
             groups |= NetlinkConstants.RTMGRP_IPV6_PREFIX;
-            if (dhcp6AddressRegistrationEnabled) groups |= NetlinkConstants.RTMGRP_IPV6_IFINFO;
+            groups |= NetlinkConstants.RTMGRP_IPV6_IFINFO;
             return groups;
         }
 
         /** When RTMGRP_IPV6_INFO bind group is enabled, the kernel sends messages with AF_INET6. */
         public boolean isSupportedIfinfoAddressFamily(short family) {
             if (family == AF_UNSPEC) return true;
-            if (dhcp6AddressRegistrationEnabled && family == AF_INET6) return true;
+            if (family == AF_INET6) return true;
             return false;
         }
     }

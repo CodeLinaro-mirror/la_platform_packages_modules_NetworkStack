@@ -860,7 +860,6 @@ public class IpClient extends StateMachine {
     private final boolean mApfHandleIpv6PingOffload;
     private final boolean mIgnoreNudFailureEnabled;
     private final boolean mIsTvDevice;
-    private final boolean mDhcp6AddressRegistrationEnabled;
 
     private InterfaceParams mInterfaceParams;
 
@@ -1170,19 +1169,7 @@ public class IpClient extends StateMachine {
         mNetd = deps.getNetd(mContext);
         mInterfaceCtrl = new InterfaceController(mInterfaceName, mNetd, mLog);
 
-        // The DHCPv6 address registration feature requires control message APIs and their
-        // corresponding cmsg structures, such as Os.recvmsg and StructMsghdr. These are only
-        // available on Android S (SDK Level 31) and later. Therefore, a beta flag for this
-        // feature is also used to determine if this new control message syscalls should be
-        // activated.
-        //
-        // Meanwhile Dhcp6Client now uses the PacketDispatcher class as well. This change won't
-        // affect any behavior until the address registration feature is enabled. When that happens,
-        // Dhcp6Client will use control message syscalls to receive DHCPv6 messages with ancillary
-        // data, making the code safer to roll out along with mainline beta program.
-        mDhcp6AddressRegistrationEnabled = true;
-        mDhcp6PacketDispatcher = new Dhcp6PacketDispatcher(getHandler(), ifName,
-                mDhcp6AddressRegistrationEnabled /* useControlMessageApi */);
+        mDhcp6PacketDispatcher = new Dhcp6PacketDispatcher(getHandler(), ifName);
         mDhcp6AddrRegTracker = mDependencies.makeDhcp6AddrRegTracker(
                 mContext, getHandler(), mInterfaceName, mDhcp6PacketDispatcher);
 
@@ -1230,8 +1217,7 @@ public class IpClient extends StateMachine {
                 CONFIG_NUD_FAILURE_COUNT_WEEKLY_THRESHOLD,
                 DEFAULT_NUD_FAILURE_COUNT_WEEKLY_THRESHOLD);
         IpClientLinkObserver.Configuration config = new IpClientLinkObserver.Configuration(
-                mAcceptRaMinLft,
-                mDhcp6AddressRegistrationEnabled);
+                mAcceptRaMinLft);
 
         mLinkObserver = new IpClientLinkObserver(
                 mContext, getHandler(),
@@ -2444,9 +2430,7 @@ public class IpClient extends StateMachine {
 
         // Notify the Dhcp6AddrRegTracker the latest LinkProperties. Objects.equals doesn't compare
         // the LinkAddress lifetime.
-        if (mDhcp6AddressRegistrationEnabled) {
-            mDhcp6AddrRegTracker.setLinkProperties(newLp);
-        }
+        mDhcp6AddrRegTracker.setLinkProperties(newLp);
 
         if (Objects.equals(newLp, mLinkProperties)) {
             return true;
@@ -3632,10 +3616,7 @@ public class IpClient extends StateMachine {
                 mApfFilter = null;
             }
 
-            if (mDhcp6AddressRegistrationEnabled) {
-                mDhcp6AddrRegTracker.reset();
-            }
-
+            mDhcp6AddrRegTracker.reset();
             mDhcp6PacketDispatcher.stop();
             resetLinkProperties();
 
@@ -4014,9 +3995,7 @@ public class IpClient extends StateMachine {
                     break;
 
                 case CMD_DHCP6_ADDR_REG_START:
-                    if (mDhcp6AddressRegistrationEnabled) {
-                        mDhcp6AddrRegTracker.start(mInterfaceParams, mLinkProperties);
-                    }
+                    mDhcp6AddrRegTracker.start(mInterfaceParams, mLinkProperties);
                     break;
 
                 case Dhcp6Client.CMD_DHCP6_RESULT:
