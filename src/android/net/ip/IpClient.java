@@ -849,7 +849,6 @@ public class IpClient extends StateMachine {
     // Experiment flags read from device config.
     private final boolean mIsAcceptRaMinLftEnabled;
     private final boolean mEnableApfPollingCounters;
-    private final boolean mPopulateLinkAddressLifetime;
     private final boolean mEnableApf;
     private final boolean mApfHandleArpOffload;
     private final boolean mApfHandleNdOffload;
@@ -1224,7 +1223,6 @@ public class IpClient extends StateMachine {
         mApfHandleIpv6PingOffload =
                 mDependencies.isFeatureNotChickenedOut(mContext, APF_HANDLE_PING6_OFFLOAD)
                     && SdkLevel.isAtLeastB();
-        mPopulateLinkAddressLifetime = true;
         mIgnoreNudFailureEnabled = mDependencies.isFeatureEnabled(mContext,
                 IP_REACHABILITY_IGNORE_NUD_FAILURE_VERSION);
         mNudFailureCountDailyThreshold = mDependencies.getDeviceConfigPropertyInt(
@@ -1237,13 +1235,6 @@ public class IpClient extends StateMachine {
         mReplaceNetdWithNetlinkEnabled = true;
         IpClientLinkObserver.Configuration config = new IpClientLinkObserver.Configuration(
                 mAcceptRaMinLft,
-                // Note that the address registration feature relies on IpClientLinkObserver
-                // populating the lifetime for IPv6 addresses. This means that
-                // mDhcp6AddressRegistrationEnabled effectively controls a subset of
-                // mPopulateLinkAddressLifetime. This *should* be handled just fine by the rest
-                // of the code. IPv4 addresses will continue to use LIFETIME_UNKNOWN (-1) until
-                // the full feature is enabled.
-                mPopulateLinkAddressLifetime || mDhcp6AddressRegistrationEnabled,
                 mDhcp6AddressRegistrationEnabled,
                 mDhcp6PdPreferredFlagEnabled);
 
@@ -3226,7 +3217,7 @@ public class IpClient extends StateMachine {
         }
         mDhcpClient.sendMessage(DhcpClient.CMD_START_DHCP, new DhcpClient.Configuration(mL2Key,
                 isUsingPreconnection(), options, isManagedWifiProfile,
-                mConfiguration.mHostnameSetting, mPopulateLinkAddressLifetime));
+                mConfiguration.mHostnameSetting));
     }
 
     private boolean hasPermission(String permissionName) {
@@ -3943,22 +3934,18 @@ public class IpClient extends StateMachine {
                 case DhcpClient.CMD_CONFIGURE_LINKADDRESS: {
                     final LinkAddress ipAddress = (LinkAddress) msg.obj;
                     final boolean success;
-                    if (mPopulateLinkAddressLifetime) {
-                        // For IPv4 link addresses, there is no concept of preferred/valid
-                        // lifetimes. Populate the ifa_cacheinfo attribute in the netlink
-                        // message with the DHCP lease duration, which is used by the kernel
-                        // to maintain the validity of the IP addresses.
-                        final int leaseDuration = msg.arg1;
-                        success = NetlinkUtils.sendRtmNewAddressRequest(mInterfaceParams.index,
-                                ipAddress.getAddress(),
-                                (short) ipAddress.getPrefixLength(),
-                                0 /* flags */,
-                                (byte) RT_SCOPE_UNIVERSE /* scope */,
-                                leaseDuration /* preferred */,
-                                leaseDuration /* valid */);
-                    } else {
-                        success = mInterfaceCtrl.setIPv4Address(ipAddress);
-                    }
+                    // For IPv4 link addresses, there is no concept of preferred/valid
+                    // lifetimes. Populate the ifa_cacheinfo attribute in the netlink
+                    // message with the DHCP lease duration, which is used by the kernel
+                    // to maintain the validity of the IP addresses.
+                    final int leaseDuration = msg.arg1;
+                    success = NetlinkUtils.sendRtmNewAddressRequest(mInterfaceParams.index,
+                            ipAddress.getAddress(),
+                            (short) ipAddress.getPrefixLength(),
+                            0 /* flags */,
+                            (byte) RT_SCOPE_UNIVERSE /* scope */,
+                            leaseDuration /* preferred */,
+                            leaseDuration /* valid */);
                     if (success) {
                         // Although it's impossible to happen that DHCP client becomes null in
                         // RunningState and then NPE is thrown when it attempts to send a message

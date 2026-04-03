@@ -159,14 +159,12 @@ public class IpClientLinkObserver {
     /** Configuration parameters for IpClientLinkObserver. */
     public static class Configuration {
         public final int minRdnssLifetime;
-        public final boolean populateLinkAddressLifetime;
         public final boolean dhcp6AddressRegistrationEnabled;
         public final boolean isDhcp6PdPreferredFlagEnabled;
 
-        public Configuration(int minRdnssLifetime, boolean populateLinkAddressLifetime,
+        public Configuration(int minRdnssLifetime,
                 boolean dhcp6AddressRegistrationEnabled, boolean isDhcp6PdPreferredFlagEnabled) {
             this.minRdnssLifetime = minRdnssLifetime;
-            this.populateLinkAddressLifetime = populateLinkAddressLifetime;
             this.dhcp6AddressRegistrationEnabled = dhcp6AddressRegistrationEnabled;
             this.isDhcp6PdPreferredFlagEnabled = isDhcp6PdPreferredFlagEnabled;
         }
@@ -620,7 +618,7 @@ public class IpClientLinkObserver {
         final StructIfacacheInfo cacheInfo = msg.getIfacacheInfo();
         long deprecationTime = LinkAddress.LIFETIME_UNKNOWN;
         long expirationTime = LinkAddress.LIFETIME_UNKNOWN;
-        if (cacheInfo != null && mConfig.populateLinkAddressLifetime) {
+        if (cacheInfo != null) {
             deprecationTime = LinkAddress.LIFETIME_PERMANENT;
             expirationTime = LinkAddress.LIFETIME_PERMANENT;
 
