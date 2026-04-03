@@ -859,7 +859,6 @@ public class IpClient extends StateMachine {
     private final boolean mApfHandleIpv4PingOffload;
     private final boolean mApfHandleIpv6PingOffload;
     private final boolean mIgnoreNudFailureEnabled;
-    private final boolean mReplaceNetdWithNetlinkEnabled;
     private final boolean mIsTvDevice;
     private final boolean mDhcp6AddressRegistrationEnabled;
 
@@ -1230,7 +1229,6 @@ public class IpClient extends StateMachine {
         mNudFailureCountWeeklyThreshold = mDependencies.getDeviceConfigPropertyInt(
                 CONFIG_NUD_FAILURE_COUNT_WEEKLY_THRESHOLD,
                 DEFAULT_NUD_FAILURE_COUNT_WEEKLY_THRESHOLD);
-        mReplaceNetdWithNetlinkEnabled = true;
         IpClientLinkObserver.Configuration config = new IpClientLinkObserver.Configuration(
                 mAcceptRaMinLft,
                 mDhcp6AddressRegistrationEnabled);
@@ -2843,19 +2841,10 @@ public class IpClient extends StateMachine {
 
         if (params.defaultMtu == mInterfaceParams.defaultMtu) return;
 
-        if (mReplaceNetdWithNetlinkEnabled) {
-            if (!NetlinkUtils.setInterfaceMtu(mInterfaceParams.index,
-                    mInterfaceParams.defaultMtu)) {
-                logError("Couldn't reset MTU on " + mInterfaceName + " from "
-                        + params.defaultMtu + " to " + mInterfaceParams.defaultMtu);
-            }
-        } else {
-            try {
-                mNetd.interfaceSetMtu(mInterfaceName, mInterfaceParams.defaultMtu);
-            } catch (RemoteException | ServiceSpecificException e) {
-                logError("Couldn't reset MTU on " + mInterfaceName + " from "
-                        + params.defaultMtu + " to " + mInterfaceParams.defaultMtu, e);
-            }
+        if (!NetlinkUtils.setInterfaceMtu(mInterfaceParams.index,
+                mInterfaceParams.defaultMtu)) {
+            logError("Couldn't reset MTU on " + mInterfaceName + " from "
+                    + params.defaultMtu + " to " + mInterfaceParams.defaultMtu);
         }
     }
 
