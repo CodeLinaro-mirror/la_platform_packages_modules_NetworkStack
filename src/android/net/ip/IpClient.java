@@ -859,7 +859,6 @@ public class IpClient extends StateMachine {
     private final boolean mApfHandleIpv4PingOffload;
     private final boolean mApfHandleIpv6PingOffload;
     private final boolean mIgnoreNudFailureEnabled;
-    private final boolean mDhcp6PdPreferredFlagEnabled;
     private final boolean mReplaceNetdWithNetlinkEnabled;
     private final boolean mIsTvDevice;
     private final boolean mDhcp6AddressRegistrationEnabled;
@@ -1231,12 +1230,10 @@ public class IpClient extends StateMachine {
         mNudFailureCountWeeklyThreshold = mDependencies.getDeviceConfigPropertyInt(
                 CONFIG_NUD_FAILURE_COUNT_WEEKLY_THRESHOLD,
                 DEFAULT_NUD_FAILURE_COUNT_WEEKLY_THRESHOLD);
-        mDhcp6PdPreferredFlagEnabled = true;
         mReplaceNetdWithNetlinkEnabled = true;
         IpClientLinkObserver.Configuration config = new IpClientLinkObserver.Configuration(
                 mAcceptRaMinLft,
-                mDhcp6AddressRegistrationEnabled,
-                mDhcp6PdPreferredFlagEnabled);
+                mDhcp6AddressRegistrationEnabled);
 
         mLinkObserver = new IpClientLinkObserver(
                 mContext, getHandler(),
@@ -2674,8 +2671,7 @@ public class IpClient extends StateMachine {
                 setIpv6Sysctl(DAD_TRANSMITS, 0 /* dad_transmits */);
             }
         }
-        if (mDhcp6PdPreferredFlagEnabled
-                && mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
+        if (mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
             // If "accept_ra" sysctl is 0 (e.g. in IPv6 link-local provisioning mode),
             // kernel only processes the SLLA option (see ndisc_router_discovery in ndisc.c
             // for details), but not PIO. So always enable the "ra_honor_pio_flag" sysctl
@@ -2820,8 +2816,7 @@ public class IpClient extends StateMachine {
                 && mDependencies.hasIpv6Sysctl(mInterfaceName, ACCEPT_RA_MIN_LFT)) {
             setIpv6Sysctl(ACCEPT_RA_MIN_LFT, 0 /* sysctl default */);
         }
-        if (mDhcp6PdPreferredFlagEnabled
-                && mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
+        if (mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
             setIpv6Sysctl(RA_HONOR_PIO_PFLAG, 0 /* sysctl default */);
         }
     }

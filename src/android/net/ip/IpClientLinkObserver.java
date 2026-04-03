@@ -160,19 +160,17 @@ public class IpClientLinkObserver {
     public static class Configuration {
         public final int minRdnssLifetime;
         public final boolean dhcp6AddressRegistrationEnabled;
-        public final boolean isDhcp6PdPreferredFlagEnabled;
 
         public Configuration(int minRdnssLifetime,
-                boolean dhcp6AddressRegistrationEnabled, boolean isDhcp6PdPreferredFlagEnabled) {
+                boolean dhcp6AddressRegistrationEnabled) {
             this.minRdnssLifetime = minRdnssLifetime;
             this.dhcp6AddressRegistrationEnabled = dhcp6AddressRegistrationEnabled;
-            this.isDhcp6PdPreferredFlagEnabled = isDhcp6PdPreferredFlagEnabled;
         }
 
         /** Returns RTMGRP_* groups enabled by flags */
         public int getFlaggedBindGroups() {
             int groups = 0;
-            if (isDhcp6PdPreferredFlagEnabled) groups |= NetlinkConstants.RTMGRP_IPV6_PREFIX;
+            groups |= NetlinkConstants.RTMGRP_IPV6_PREFIX;
             if (dhcp6AddressRegistrationEnabled) groups |= NetlinkConstants.RTMGRP_IPV6_IFINFO;
             return groups;
         }
