@@ -158,6 +158,8 @@ java_library {
         "src/android/net/apf/ApfV4GeneratorBase.java",
         "src/android/net/apf/ApfV6Generator.java",
         "src/android/net/apf/ApfV6GeneratorBase.java",
+        "src/android/net/apf/ApfV61Generator.java",
+        "src/android/net/apf/ApfV61GeneratorBase.java",
         "src/android/net/apf/BaseApfGenerator.java",
     ],
     libs: [
