@@ -2238,14 +2238,16 @@ public class ApfFilter {
      *
      * @param gen the APF generator to generate the filter code
      * @param labelCheckMdnsReplyFilter the label to jump to for checking the mDNS reply filter
+     * @param failOpen whether to fail-open to pass all mDNS reply packets
      */
     private void generateMdnsReplyFilter(
             final ApfV6GeneratorBase<?> gen,
-            short labelCheckMdnsReplyFilter) throws IllegalInstructionException {
+            short labelCheckMdnsReplyFilter,
+            boolean failOpen) throws IllegalInstructionException {
 
         gen.defineLabel(labelCheckMdnsReplyFilter);
         // fail-open to pass all reply packets where the RAM is not enough
-        if (!mMulticastFilter || mMdnsReplyFilterFailOpen) {
+        if (!mMulticastFilter || failOpen) {
             gen.addCountAndPass(PASSED_MDNS);
             return;
         }
@@ -4206,13 +4208,7 @@ public class ApfFilter {
         final ApfV6GeneratorBase<?> gen = (ApfV6GeneratorBase<?>) createApfGenerator();
         final int before = gen.programLengthOverEstimate();
         final short label = gen.getUniqueLabel();
-        final boolean oldFailOpen = mMdnsReplyFilterFailOpen;
-        mMdnsReplyFilterFailOpen = failOpen;
-        try {
-            generateMdnsReplyFilter(gen, label);
-        } finally {
-            mMdnsReplyFilterFailOpen = oldFailOpen;
-        }
+        generateMdnsReplyFilter(gen, label, failOpen);
         return gen.programLengthOverEstimate() - before;
     }
 
@@ -4432,7 +4428,8 @@ public class ApfFilter {
             }
 
             if (enableMdns4Filter() || enableMdns6Filter()) {
-                generateMdnsReplyFilter((ApfV6GeneratorBase<?>) gen, labelCheckMdnsReplyFilter);
+                generateMdnsReplyFilter((ApfV6GeneratorBase<?>) gen, labelCheckMdnsReplyFilter,
+                        mMdnsReplyFilterFailOpen);
             }
 
             mNumFilteredRas = rasToFilter.size();
