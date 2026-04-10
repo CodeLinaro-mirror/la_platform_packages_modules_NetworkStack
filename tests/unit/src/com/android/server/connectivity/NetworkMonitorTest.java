@@ -98,6 +98,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.doAnswer;
@@ -416,6 +417,11 @@ public class NetworkMonitorTest {
         doReturn(mTelephony).when(mContext).getSystemService(Context.TELEPHONY_SERVICE);
         doReturn(mWifi).when(mContext).getSystemService(Context.WIFI_SERVICE);
         doReturn(mResources).when(mContext).getResources();
+
+        doAnswer(inv -> {
+            final long minVersion = inv.getArgument(1);
+            return minVersion <= 361335020L;
+        }).when(mDependencies).isCaptivePortalAppAtLeast(any(), anyLong());
 
         doReturn(mNotifier).when(mServiceManager).getNotifier();
 
@@ -3592,6 +3598,70 @@ public class NetworkMonitorTest {
                         ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL).equals(TEST_LOGIN_URL)
                         && TEST_NETID == ((Network) bundle.getParcelable(
                         ConnectivityManager.EXTRA_NETWORK)).netId));
+    }
+
+    @Test
+    public void testCaptivePortalAppIntent_capportOptInString() throws Exception {
+        final NetworkMonitor monitor = makeCellMeteredNetworkMonitor();
+        final LinkProperties lp = makeCapportLPs();
+
+        setSslException(mHttpsConnection);
+        setApiContent(mCapportApiConnection, "{'captive': true,"
+                + "'user-portal-url': '" + TEST_LOGIN_URL + "',"
+                + "'x-android-use-custom-tabs': 361335020}");
+
+        notifyNetworkConnected(monitor, lp, CELL_METERED_CAPABILITIES);
+        verifyNetworkTestedPortal(TEST_LOGIN_URL, 1 /* interactions */);
+
+        monitor.launchCaptivePortalApp();
+
+        final ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
+        verify(mCm, timeout(HANDLER_TIMEOUT_MS)).startCaptivePortalApp(
+                eq(new Network(TEST_NETID)),
+                bundleCaptor.capture());
+        final Bundle bundle = bundleCaptor.getValue();
+        assertEquals("361335020", bundle.getString(
+                NetworkMonitor.EXTRA_CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN));
+        assertEquals(TEST_LOGIN_URL,
+                bundle.getString(ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL));
+        assertEquals(TEST_NETID, ((Network) bundle.getParcelable(
+                ConnectivityManager.EXTRA_NETWORK)).netId);
+    }
+
+    @Test
+    public void testCaptivePortalAppIntent_capportOptInString_fallback() throws Exception {
+        doReturn(true).when(mDependencies).isFeatureNotChickenedOut(any(),
+                eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
+
+        final NetworkMonitor monitor = makeCellMeteredNetworkMonitor();
+        final LinkProperties lp = makeCapportLPs();
+
+        setApiContent(mCapportApiConnection, "{'captive': false,"
+                + "'user-portal-url': '" + TEST_LOGIN_URL + "',"
+                + "'x-android-use-custom-tabs': 361335020}");
+
+        setSslException(mHttpsConnection);
+
+        setStatus(mHttpConnection, 204);
+
+        setPortal302(mFallbackConnection);
+
+        notifyNetworkConnected(monitor, lp, CELL_METERED_CAPABILITIES);
+        verifyNetworkTestedPortal(TEST_LOGIN_URL, 1 /* interactions */);
+
+        monitor.launchCaptivePortalApp();
+
+        final ArgumentCaptor<Bundle> bundleCaptor = ArgumentCaptor.forClass(Bundle.class);
+        verify(mCm, timeout(HANDLER_TIMEOUT_MS)).startCaptivePortalApp(
+                eq(new Network(TEST_NETID)),
+                bundleCaptor.capture());
+        final Bundle bundle = bundleCaptor.getValue();
+        assertEquals("361335020", bundle.getString(
+                NetworkMonitor.EXTRA_CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN));
+        assertEquals(TEST_LOGIN_URL,
+                bundle.getString(ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL));
+        assertEquals(TEST_NETID, ((Network) bundle.getParcelable(
+                ConnectivityManager.EXTRA_NETWORK)).netId);
     }
 
     @Test

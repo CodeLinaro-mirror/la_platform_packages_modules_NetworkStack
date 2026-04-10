@@ -18,6 +18,7 @@ package com.android.networkstack.util;
 import android.net.CaptivePortalData;
 import android.net.Uri;
 import android.util.Log;
+import android.util.Pair;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -53,7 +54,7 @@ public class CaptivePortalDataUtils {
      * @throws JSONException The JSON is not a representation of correct captive portal data.
      */
     @NonNull
-    public static CaptivePortalData fromJson(JSONObject obj,
+    public static Pair<CaptivePortalData, String> fromJson(JSONObject obj,
             Predicate<String> evaluateCustomTabOptIn)
             throws JSONException {
         final long refreshTimeMs = System.currentTimeMillis();
@@ -70,15 +71,16 @@ public class CaptivePortalDataUtils {
         final int userPortalSource = optInToCustomTabs
                 ? CAPTIVE_PORTAL_DATA_SOURCE_CAPPORT_WITH_CUSTOM_TABS_OPTIN
                 : CaptivePortalData.CAPTIVE_PORTAL_DATA_SOURCE_OTHER;
-        return new CaptivePortalData.Builder()
-                .setRefreshTime(refreshTimeMs)
-                // captive is mandatory; throws JSONException if absent
-                .setCaptive(obj.getBoolean("captive"))
-                .setUserPortalUrl(getUriOrNull(obj, "user-portal-url"), userPortalSource)
-                .setVenueInfoUrl(getUriOrNull(obj, "venue-info-url"))
-                .setBytesRemaining(getLongOrDefault(obj, "bytes-remaining", -1L))
-                .setExpiryTime(expiryTimeMs)
-                .build();
+        return Pair.create(new CaptivePortalData.Builder()
+                        .setRefreshTime(refreshTimeMs)
+                        // captive is mandatory; throws JSONException if absent
+                        .setCaptive(obj.getBoolean("captive"))
+                        .setUserPortalUrl(getUriOrNull(obj, "user-portal-url"), userPortalSource)
+                        .setVenueInfoUrl(getUriOrNull(obj, "venue-info-url"))
+                        .setBytesRemaining(getLongOrDefault(obj, "bytes-remaining", -1L))
+                        .setExpiryTime(expiryTimeMs)
+                        .build(),
+                optInToCustomTabsString);
     }
 
     /**
