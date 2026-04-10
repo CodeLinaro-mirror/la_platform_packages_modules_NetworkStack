@@ -35,3 +35,10 @@ flag {
     description: "Disable timeout for netlink API calls."
     bug: "455999579"
 }
+
+flag {
+    name: "packet_reader_no_throw"
+    namespace: "com_android_networkstack"
+    description: "Use NoThrow methods in PacketReader and related classes."
+    bug: "476434241"
+}

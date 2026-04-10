@@ -85,6 +85,7 @@ import android.provider.Settings;
 import android.stats.connectivity.DhcpFeature;
 import android.system.ErrnoException;
 import android.system.Os;
+import android.system.OsConstants;
 import android.text.TextUtils;
 import android.util.EventLog;
 import android.util.Log;
@@ -102,6 +103,7 @@ import com.android.internal.util.WakeupMessage;
 import com.android.net.module.util.DeviceConfigUtils;
 import com.android.net.module.util.InterfaceParams;
 import com.android.net.module.util.NetworkStackConstants;
+import com.android.net.module.util.OsNoThrowCompat;
 import com.android.net.module.util.PacketReader;
 import com.android.net.module.util.arp.ArpPacket;
 import com.android.networkstack.R;
@@ -417,6 +419,13 @@ public class DhcpClient extends StateMachine {
         }
 
         /**
+         * Reads from a file descriptor.
+         */
+        public int read(FileDescriptor fd, byte[] bytes, int byteOffset, int byteCount) {
+            return OsNoThrowCompat.read(fd, bytes, byteOffset, byteCount);
+        }
+
+        /**
          * Get the configuration from RRO to check whether or not to send hostname option in
          * DHCPDISCOVER/DHCPREQUEST message.
          */
@@ -681,10 +690,11 @@ public class DhcpClient extends StateMachine {
         return optionsToSkip.toByteArray();
     }
 
-    private class DhcpPacketHandler extends PacketReader {
+    @VisibleForTesting
+    public class DhcpPacketHandler extends PacketReader {
         private FileDescriptor mPacketSock;
 
-        DhcpPacketHandler(Handler handler) {
+        public DhcpPacketHandler(Handler handler) {
             super(handler);
         }
 
@@ -733,13 +743,16 @@ public class DhcpClient extends StateMachine {
         }
 
         @Override
-        protected int readPacket(FileDescriptor fd, byte[] packetBuffer) throws Exception {
-            try {
-                return Os.read(fd, packetBuffer, 0, packetBuffer.length);
-            } catch (IOException | ErrnoException e) {
-                mMetricsLog.log(mIfaceName, new DhcpErrorEvent(DhcpErrorEvent.RECEIVE_ERROR));
-                throw e;
+        public int readPacket(FileDescriptor fd, byte[] packetBuffer) throws SocketException {
+            int ret = mDependencies.read(fd, packetBuffer, 0, packetBuffer.length);
+            if (ret < 0) {
+                // To keep the previous metric logging behavior, log RECEIVE_ERROR for any error
+                // other than EAGAIN or EINTR.
+                if (ret != -OsConstants.EAGAIN && ret != -OsConstants.EINTR) {
+                    mMetricsLog.log(mIfaceName, new DhcpErrorEvent(DhcpErrorEvent.RECEIVE_ERROR));
+                }
             }
+            return ret;
         }
 
         @Override

@@ -24,10 +24,12 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.android.net.module.util.FdEventsReader;
+import com.android.net.module.util.OsNoThrowCompat;
 
 import java.io.FileDescriptor;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
+import java.net.SocketException;
 
 /**
  * A {@link FdEventsReader} to receive and parse {@link DhcpPacket}.
@@ -68,9 +70,9 @@ abstract class DhcpPacketListener extends FdEventsReader<DhcpPacketListener.Payl
 
     @Override
     protected int readPacket(@NonNull FileDescriptor fd, @NonNull Payload packetBuffer)
-            throws Exception {
+            throws SocketException {
         final InetSocketAddress addr = new InetSocketAddress(0);
-        final int read = Os.recvfrom(
+        final int read = OsNoThrowCompat.recvfrom(
                 fd, packetBuffer.mBytes, 0, packetBuffer.mBytes.length, 0 /* flags */, addr);
 
         // Buffers with null srcAddr will be dropped in handlePacket()

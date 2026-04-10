@@ -42,6 +42,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.android.net.module.util.FdEventsReader;
+import com.android.net.module.util.OsNoThrowCompat;
 import com.android.net.module.util.Struct;
 import com.android.net.module.util.dhcp6.Dhcp6Packet;
 import com.android.net.module.util.structs.Ipv6PktInfo;
@@ -161,7 +162,7 @@ public class Dhcp6PacketDispatcher extends FdEventsReader<Dhcp6PacketDispatcher.
 
     @Override
     protected int readPacket(@NonNull FileDescriptor fd,
-            @NonNull Payload packetBuffer) throws Exception {
+            @NonNull Payload packetBuffer) throws SocketException {
         final ByteBuffer payload = ByteBuffer.wrap(packetBuffer.mBytes);
 
         // The source address placehodler, will be filled by kernel.
@@ -185,8 +186,8 @@ public class Dhcp6PacketDispatcher extends FdEventsReader<Dhcp6PacketDispatcher.
                 msgControl,
                 0 /* msgflags */);
 
-        final int read = Os.recvmsg(fd, msghdr, 0 /* flags */);
-        if (msghdr.msg_control != null) {
+        final int read = OsNoThrowCompat.recvmsg(fd, msghdr, 0 /* flags */);
+        if (read >= 0 && msghdr.msg_control != null) {
             final StructCmsghdr cmsg = msghdr.msg_control[0];
             final ByteBuffer pktInfoBuf =
                     ByteBuffer.wrap(cmsg.cmsg_data, 0, (int) cmsg.cmsg_data.length);
