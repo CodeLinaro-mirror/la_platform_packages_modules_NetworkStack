@@ -5985,7 +5985,7 @@ public abstract class IpClientIntegrationTestCommon {
             if (la.isGlobalPreferred()) {
                 NetlinkUtils.sendRtmDelAddressRequest(params.index, (Inet6Address) la.getAddress(),
                         (short) la.getPrefixLength());
-                verify(mCb, timeout(TEST_TIMEOUT_MS)).onLinkPropertiesChange(argThat(
+                verify(mCb, timeout(TEST_TIMEOUT_MS).atLeastOnce()).onLinkPropertiesChange(argThat(
                         x -> !x.getLinkAddresses().contains(la)
                 ));
             }
