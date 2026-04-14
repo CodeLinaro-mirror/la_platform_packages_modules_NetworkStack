@@ -83,7 +83,6 @@ android_library {
     defaults: [
         "NetworkStackReleaseApiLevel",
         "NetworkStackAndroidLibraryDefaults",
-        "ConnectivityNextEnableDefaults",
     ],
     srcs: [
         "src/**/*.java",
