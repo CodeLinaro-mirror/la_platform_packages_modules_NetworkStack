@@ -251,7 +251,7 @@ class IpReachabilityMonitorTest {
         }
 
         override fun readPacket(fd: FileDescriptor, packetBuffer: ByteArray): Int {
-            val packet = pendingPackets.poll() ?: throw ErrnoException("No pending packet", EAGAIN)
+            val packet = pendingPackets.poll() ?: return -EAGAIN
             if (packet.size > packetBuffer.size) {
                 fail("Buffer (${packetBuffer.size}) is too small for packet (${packet.size})")
             }
