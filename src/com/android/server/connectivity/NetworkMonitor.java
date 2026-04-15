@@ -259,6 +259,13 @@ public class NetworkMonitor extends StateMachine {
     private static final String CONTENT_TYPE_HEADER = "Content-Type";
     private static final String CAPPORT_API_CONTENT_TYPE = "application/captive+json";
 
+    /**
+     * Extra for the opt-in string for using custom tabs for the captive portal login.
+     */
+    @VisibleForTesting
+    static final String EXTRA_CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN =
+            "android.net.extra.CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN";
+
     enum EvaluationResult {
         VALIDATED(true),
         CAPTIVE_PORTAL(false);
@@ -629,33 +636,7 @@ public class NetworkMonitor extends StateMachine {
                         + "nor a number : \"" + minimumVersionString + "\"");
                 return false;
             }
-            final Intent signInIntent =
-                    new Intent(ConnectivityManager.ACTION_CAPTIVE_PORTAL_SIGN_IN);
-            final PackageManager packageManager = context.getPackageManager();
-            final ComponentName handler = signInIntent.resolveActivity(packageManager);
-            if (handler == null) {
-                NetworkStackStatsLog.write_non_chained(
-                        CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED,
-                        Process.myUid(),
-                        null,
-                        CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_CAPTIVE_APP_NOT_FOUND,
-                        1);
-                Log.e(TAG, "No handler activity for captive portal sign in");
-                return false;
-            }
-            final PackageInfo captivePortalInfo;
-            try {
-                captivePortalInfo = packageManager.getPackageInfo(handler.getPackageName(),
-                        PackageManager.GET_ACTIVITIES);
-                if (null == captivePortalInfo) {
-                    Log.e(TAG, "No error but captive portal package info is null ?");
-                    return false;
-                }
-            } catch (final PackageManager.NameNotFoundException noHandler) {
-                Log.e(TAG, "No handler activity for captive portal sign in ?");
-                return false;
-            }
-            return captivePortalInfo.getLongVersionCode() >= minimumVersion;
+            return mDependencies.isCaptivePortalAppAtLeast(context, minimumVersion);
         };
     }
 
@@ -1508,6 +1489,10 @@ public class NetworkMonitor extends StateMachine {
                     }
                     appExtras.putString(ConnectivityManager.EXTRA_CAPTIVE_PORTAL_USER_AGENT,
                             mCaptivePortalUserAgent);
+                    if (probeRes instanceof CapportApiProbeResult) {
+                        appExtras.putString(EXTRA_CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN,
+                                ((CapportApiProbeResult) probeRes).mCapportOptInString);
+                    }
                     mNotifier.notifyCaptivePortalValidationPending(network);
                     mCm.startCaptivePortalApp(network, appExtras);
                     return HANDLED;
@@ -3368,7 +3353,7 @@ public class NetworkMonitor extends StateMachine {
             super(properties, proxy, url, captivePortalApiUrl);
         }
 
-        private CaptivePortalData sendCapportApiProbe() {
+        private Pair<CaptivePortalData, String> sendCapportApiProbe() {
             // TODO: consider adding metrics counters for each case returning null in this method
             // (cases where the API is not implemented properly).
             validationLog("Fetching captive portal data from " + mCaptivePortalApiUrl);
@@ -3409,32 +3394,40 @@ public class NetworkMonitor extends StateMachine {
 
             try {
                 final JSONObject info = new JSONObject(apiContent);
-                final CaptivePortalData capportData = CaptivePortalDataUtils.fromJson(info,
-                        getOptInToCustomTabs(mContext));
+                final Pair<CaptivePortalData, String> capportDataAndOptIn =
+                        CaptivePortalDataUtils.fromJson(info, getOptInToCustomTabs(mContext));
+                final CaptivePortalData capportData = capportDataAndOptIn.first;
                 if (capportData.isCaptive() && capportData.getUserPortalUrl() == null) {
                     validationLog("Missing user-portal-url from capport response");
                     return null;
                 }
-                return capportData;
+                return capportDataAndOptIn;
             } catch (JSONException e) {
                 validationLog("Could not parse capport API JSON: " + e.getMessage());
                 return null;
             }
         }
 
-        private CaptivePortalData tryCapportApiProbe() {
+        private Pair<CaptivePortalData, String> tryCapportApiProbe() {
             if (mCaptivePortalApiUrl == null) return null;
             final Stopwatch capportApiWatch = new Stopwatch().start();
-            final CaptivePortalData capportData = sendCapportApiProbe();
+            final Pair<CaptivePortalData, String> capportResult = sendCapportApiProbe();
+            final CaptivePortalData capportData = (capportResult == null)
+                    ? null : capportResult.first;
             recordProbeEventMetrics(ProbeType.PT_CAPPORT_API, capportApiWatch.stop(),
                     capportData == null ? ProbeResult.PR_FAILURE : ProbeResult.PR_SUCCESS,
                     capportData);
-            return capportData;
+            return capportResult;
         }
 
         @Override
         protected CaptivePortalProbeResult sendProbe() {
-            final CaptivePortalData capportData = tryCapportApiProbe();
+            final Pair<CaptivePortalData, String> capportResult = tryCapportApiProbe();
+            final CaptivePortalData capportData = (capportResult == null)
+                    ? null : capportResult.first;
+            final String capportOptInString = (capportResult == null)
+                    ? null : capportResult.second;
+
             if (capportData != null && capportData.isCaptive()) {
                 final String loginUrlString = capportData.getUserPortalUrl().toString();
                 // Starting from R (where CaptivePortalData was introduced), the captive portal app
@@ -3445,6 +3438,8 @@ public class NetworkMonitor extends StateMachine {
                         CaptivePortalProbeResult.PORTAL_CODE,
                         loginUrlString /* redirectUrl */,
                         loginUrlString /* detectUrl */,
+                        null /* probeSpec */,
+                        capportOptInString,
                         capportData,
                         1 << ValidationProbeEvent.PROBE_HTTP);
             }
@@ -3454,7 +3449,8 @@ public class NetworkMonitor extends StateMachine {
             // redirect when there is one.
             final CaptivePortalProbeResult res =
                     sendDnsAndHttpProbes(mProxy, mUrl, ValidationProbeEvent.PROBE_HTTP);
-            return mCaptivePortalApiUrl == null ? res : new CapportApiProbeResult(res, capportData);
+            return mCaptivePortalApiUrl == null ? res : new CapportApiProbeResult(res,
+                    capportOptInString, capportData);
         }
     }
 
@@ -3589,9 +3585,12 @@ public class NetworkMonitor extends StateMachine {
         // Any HTTP probes saying probe portal is conclusive.
         final CaptivePortalData capportData =
                 capportResult != null ? capportResult.getCaptivePortalData() : null;
+        final String capportOptInString =
+                capportResult != null ? capportResult.mCapportOptInString : null;
         if (httpPortalResult != null) {
             if (mUseCapportDataInFallBackEnabled && capportResult != null) {
-                return new CapportApiProbeResult(httpPortalResult, capportData);
+                return new CapportApiProbeResult(httpPortalResult, capportOptInString,
+                        capportData);
             } else {
                 return httpPortalResult;
             }
@@ -3601,7 +3600,7 @@ public class NetworkMonitor extends StateMachine {
             if (mUseCapportDataInFallBackEnabled && capportData != null) {
                 return new CapportApiProbeResult(
                         CaptivePortalProbeResult.success(1 << ValidationProbeEvent.PROBE_HTTPS),
-                        capportData);
+                        capportOptInString, capportData);
             } else {
                 return CaptivePortalProbeResult.success(1 << ValidationProbeEvent.PROBE_HTTPS);
             }
@@ -3609,7 +3608,8 @@ public class NetworkMonitor extends StateMachine {
         // All HTTPS failed and at least one HTTP succeeded, then it's partial.
         if (httpsFailures == numHttps && httpSuccesses > 0) {
             if (mUseCapportDataInFallBackEnabled && capportData != null) {
-                return new CapportApiProbeResult(CaptivePortalProbeResult.PARTIAL, capportData);
+                return new CapportApiProbeResult(CaptivePortalProbeResult.PARTIAL,
+                        capportOptInString, capportData);
             } else {
                 return CaptivePortalProbeResult.PARTIAL;
             }
@@ -3694,11 +3694,11 @@ public class NetworkMonitor extends StateMachine {
             if (fallbackProbeResult.isPortal()) {
                 if (mUseCapportDataInFallBackEnabled
                         && httpResult instanceof CapportApiProbeResult) {
-                    final CaptivePortalData capportData =
-                            ((CapportApiProbeResult) httpResult).getCaptivePortalData();
+                    final CapportApiProbeResult capportResult = (CapportApiProbeResult) httpResult;
+                    final CaptivePortalData capportData = capportResult.getCaptivePortalData();
                     maybeReportCaptivePortalData(capportData, true);
                     fallbackProbeResult = new CapportApiProbeResult(fallbackProbeResult,
-                            capportData);
+                            capportResult.mCapportOptInString, capportData);
                 }
                 reportHttpProbeResult(NETWORK_VALIDATION_PROBE_FALLBACK, fallbackProbeResult);
                 return fallbackProbeResult;
@@ -3885,6 +3885,39 @@ public class NetworkMonitor extends StateMachine {
         public void writeDataStallDetectionStats(@NonNull final DataStallDetectionStats stats,
                 @NonNull final CaptivePortalProbeResult result) {
             DataStallStatsUtils.write(stats, result);
+        }
+
+        /**
+         * Check whether the captive portal sign in app is at least the specified version.
+         */
+        public boolean isCaptivePortalAppAtLeast(Context context, long minimumVersion) {
+            final Intent signInIntent =
+                    new Intent(ConnectivityManager.ACTION_CAPTIVE_PORTAL_SIGN_IN);
+            final PackageManager packageManager = context.getPackageManager();
+            final ComponentName handler = signInIntent.resolveActivity(packageManager);
+            if (handler == null) {
+                NetworkStackStatsLog.write_non_chained(
+                        CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED,
+                        Process.myUid(),
+                        null,
+                        CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_CAPTIVE_APP_NOT_FOUND,
+                        1);
+                Log.e(TAG, "No handler activity for captive portal sign in");
+                return false;
+            }
+            final PackageInfo captivePortalInfo;
+            try {
+                captivePortalInfo = packageManager.getPackageInfo(handler.getPackageName(),
+                        PackageManager.GET_ACTIVITIES);
+                if (null == captivePortalInfo) {
+                    Log.e(TAG, "No error but captive portal package info is null?");
+                    return false;
+                }
+            } catch (final PackageManager.NameNotFoundException noHandler) {
+                Log.e(TAG, "No handler activity for captive portal sign in?");
+                return false;
+            }
+            return captivePortalInfo.getLongVersionCode() >= minimumVersion;
         }
 
         /**

@@ -29,16 +29,23 @@ public class CapportApiProbeResult extends CaptivePortalProbeResult {
     @Nullable
     private final CaptivePortalData mCapportData;
 
+    @Nullable
+    public final String mCapportOptInString;
+
     public CapportApiProbeResult(@NonNull CaptivePortalProbeResult result,
+            @Nullable String capportOptInString,
             @Nullable CaptivePortalData capportData) {
-        this(result.mHttpResponseCode, result.redirectUrl, result.detectUrl, capportData,
+        this(result.mHttpResponseCode, result.redirectUrl, result.detectUrl,
+                result.probeSpec, capportOptInString, capportData,
                 result.probeType);
     }
 
     public CapportApiProbeResult(int httpResponseCode, @Nullable String redirectUrl,
-            @Nullable String detectUrl, @Nullable CaptivePortalData capportData,
+            @Nullable String detectUrl, @Nullable CaptivePortalProbeSpec probeSpec,
+            @Nullable String capportOptInString, @Nullable CaptivePortalData capportData,
             int probeType) {
-        super(httpResponseCode, redirectUrl, detectUrl, probeType);
+        super(httpResponseCode, redirectUrl, detectUrl, probeSpec, probeType);
+        mCapportOptInString = capportOptInString;
         mCapportData = capportData;
     }
 
