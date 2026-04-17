@@ -98,7 +98,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
-import static org.mockito.Mockito.anyLong;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.atMost;
 import static org.mockito.Mockito.doAnswer;
@@ -417,11 +416,6 @@ public class NetworkMonitorTest {
         doReturn(mTelephony).when(mContext).getSystemService(Context.TELEPHONY_SERVICE);
         doReturn(mWifi).when(mContext).getSystemService(Context.WIFI_SERVICE);
         doReturn(mResources).when(mContext).getResources();
-
-        doAnswer(inv -> {
-            final long minVersion = inv.getArgument(1);
-            return minVersion <= 361335020L;
-        }).when(mDependencies).isCaptivePortalAppAtLeast(any(), anyLong());
 
         doReturn(mNotifier).when(mServiceManager).getNotifier();
 

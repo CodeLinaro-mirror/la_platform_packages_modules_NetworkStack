@@ -75,8 +75,6 @@ import static com.android.net.module.util.NetworkStackConstants.TEST_CAPTIVE_POR
 import static com.android.net.module.util.NetworkStackConstants.TEST_CAPTIVE_PORTAL_HTTPS_URL;
 import static com.android.net.module.util.NetworkStackConstants.TEST_CAPTIVE_PORTAL_HTTP_URL;
 import static com.android.net.module.util.NetworkStackConstants.TEST_URL_EXPIRATION_TIME;
-import static com.android.networkstack.metrics.NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED;
-import static com.android.networkstack.metrics.NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_CAPTIVE_APP_NOT_FOUND;
 import static com.android.networkstack.util.DnsUtils.PRIVATE_DNS_PROBE_HOST_SUFFIX;
 import static com.android.networkstack.util.DnsUtils.TYPE_ADDRCONFIG;
 import static com.android.networkstack.util.NetworkStackUtils.CAPTIVE_PORTAL_FALLBACK_PROBE_SPECS;
@@ -99,11 +97,9 @@ import static com.android.networkstack.util.NetworkStackUtils.DNS_PROBE_PRIVATE_
 
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -178,7 +174,6 @@ import com.android.networkstack.R;
 import com.android.networkstack.flags.Flags;
 import com.android.networkstack.metrics.DataStallDetectionStats;
 import com.android.networkstack.metrics.DataStallStatsUtils;
-import com.android.networkstack.metrics.NetworkStackStatsLog;
 import com.android.networkstack.metrics.NetworkValidationMetrics;
 import com.android.networkstack.netlink.TcpSocketTracker;
 import com.android.networkstack.util.CaptivePortalDataUtils;
@@ -222,7 +217,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -622,22 +616,6 @@ public class NetworkMonitor extends StateMachine {
             version = 0;
         }
         return version;
-    }
-
-    private Predicate<String> getOptInToCustomTabs(final Context context) {
-        return (minimumVersionString) -> {
-            if (null == minimumVersionString) return false;
-            if ("true".equals(minimumVersionString)) return true;
-            final long minimumVersion;
-            try {
-                minimumVersion = Long.parseLong(minimumVersionString);
-            } catch (final NumberFormatException e) {
-                Log.e(TAG, "Capport min version for custom tab opt-in neither \"true\" "
-                        + "nor a number : \"" + minimumVersionString + "\"");
-                return false;
-            }
-            return mDependencies.isCaptivePortalAppAtLeast(context, minimumVersion);
-        };
     }
 
     public NetworkMonitor(Context context, INetworkMonitorCallbacks cb, Network network,
@@ -3395,7 +3373,7 @@ public class NetworkMonitor extends StateMachine {
             try {
                 final JSONObject info = new JSONObject(apiContent);
                 final Pair<CaptivePortalData, String> capportDataAndOptIn =
-                        CaptivePortalDataUtils.fromJson(info, getOptInToCustomTabs(mContext));
+                        CaptivePortalDataUtils.fromJson(info);
                 final CaptivePortalData capportData = capportDataAndOptIn.first;
                 if (capportData.isCaptive() && capportData.getUserPortalUrl() == null) {
                     validationLog("Missing user-portal-url from capport response");
@@ -3885,39 +3863,6 @@ public class NetworkMonitor extends StateMachine {
         public void writeDataStallDetectionStats(@NonNull final DataStallDetectionStats stats,
                 @NonNull final CaptivePortalProbeResult result) {
             DataStallStatsUtils.write(stats, result);
-        }
-
-        /**
-         * Check whether the captive portal sign in app is at least the specified version.
-         */
-        public boolean isCaptivePortalAppAtLeast(Context context, long minimumVersion) {
-            final Intent signInIntent =
-                    new Intent(ConnectivityManager.ACTION_CAPTIVE_PORTAL_SIGN_IN);
-            final PackageManager packageManager = context.getPackageManager();
-            final ComponentName handler = signInIntent.resolveActivity(packageManager);
-            if (handler == null) {
-                NetworkStackStatsLog.write_non_chained(
-                        CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED,
-                        Process.myUid(),
-                        null,
-                        CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_CAPTIVE_APP_NOT_FOUND,
-                        1);
-                Log.e(TAG, "No handler activity for captive portal sign in");
-                return false;
-            }
-            final PackageInfo captivePortalInfo;
-            try {
-                captivePortalInfo = packageManager.getPackageInfo(handler.getPackageName(),
-                        PackageManager.GET_ACTIVITIES);
-                if (null == captivePortalInfo) {
-                    Log.e(TAG, "No error but captive portal package info is null?");
-                    return false;
-                }
-            } catch (final PackageManager.NameNotFoundException noHandler) {
-                Log.e(TAG, "No handler activity for captive portal sign in?");
-                return false;
-            }
-            return captivePortalInfo.getLongVersionCode() >= minimumVersion;
         }
 
         /**
