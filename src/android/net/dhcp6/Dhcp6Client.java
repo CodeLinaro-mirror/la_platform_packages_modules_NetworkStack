@@ -79,6 +79,16 @@ public class Dhcp6Client extends StateMachine {
     // Notification from DHCPv6 state machine before quitting
     public static final int CMD_ON_QUIT = PUBLIC_BASE + 4;
 
+    /**
+     * Get the list of messages that Dhcp6Client can send to IpClient.
+     */
+    public static int[] getMessagesToIpClient() {
+        return new int[] {
+            CMD_DHCP6_RESULT,
+            CMD_ON_QUIT,
+        };
+    }
+
     // Internal messages.
     private static final int PRIVATE_BASE        = IpClient.DHCP6CLIENT_CMD_BASE + 100;
     private static final int CMD_RECEIVED_PACKET = PRIVATE_BASE + 1;

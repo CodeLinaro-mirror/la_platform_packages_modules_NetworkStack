@@ -2377,6 +2377,18 @@ public class IpClient extends StateMachine {
         return null;
     }
 
+    private void clearDhcpClientMessages() {
+        for (int what : DhcpClient.getMessagesToIpClient()) {
+            removeMessages(what);
+        }
+    }
+
+    private void clearDhcp6ClientMessages() {
+        for (int what : Dhcp6Client.getMessagesToIpClient()) {
+            removeMessages(what);
+        }
+    }
+
     private void maybeSendMulticastNSes(final LinkProperties lp) {
         if (!(lp.hasGlobalIpv6Address() && lp.hasIpv6DefaultRoute())) return;
 
@@ -3112,6 +3124,7 @@ public class IpClient extends StateMachine {
 
                 case DhcpClient.CMD_ON_QUIT:
                     mDhcpClient = null;
+                    clearDhcpClientMessages();
                     // DhcpClient always starts no matter of target network type, however, we have
                     // to make sure both of DHCPv4 and DHCPv6 client have quit from state machine
                     // before transition to StoppedState, otherwise, we may miss CMD_ON_QUIT cmd
@@ -3123,6 +3136,7 @@ public class IpClient extends StateMachine {
 
                 case Dhcp6Client.CMD_ON_QUIT:
                     mDhcp6Client = null;
+                    clearDhcp6ClientMessages();
                     if (mDhcpClient == null) {
                         transitionTo(mStoppedState);
                     }

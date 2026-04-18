@@ -249,6 +249,20 @@ public class DhcpClient extends StateMachine {
     // Command to rebind the leased IPv4 address on L2 roaming happened.
     public static final int CMD_REFRESH_LINKADDRESS         = PUBLIC_BASE + 12;
 
+    /**
+     * Get the list of messages that DhcpClient can send to IpClient.
+     */
+    public static int[] getMessagesToIpClient() {
+        return new int[] {
+            CMD_PRE_DHCP_ACTION,
+            CMD_POST_DHCP_ACTION,
+            CMD_CONFIGURE_LINKADDRESS,
+            CMD_CLEAR_LINKADDRESS,
+            CMD_ON_QUIT,
+            CMD_START_PRECONNECTION,
+        };
+    }
+
     /* Message.arg1 arguments to CMD_POST_DHCP_ACTION notification */
     public static final int DHCP_SUCCESS = 1;
     public static final int DHCP_FAILURE = 2;
