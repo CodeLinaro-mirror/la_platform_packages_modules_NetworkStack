@@ -88,6 +88,7 @@ import android.net.RouteInfo;
 import android.net.apf.ApfCapabilities;
 import android.net.apf.ApfFilter;
 import android.net.apf.ApfFilter.ApfConfiguration;
+import android.net.dhcp.DhcpClient;
 import android.net.dhcp6.Dhcp6AddrRegTracker;
 import android.net.dhcp6.Dhcp6Client;
 import android.net.ip.IpClientLinkObserver.IpClientNetlinkMonitor;
@@ -209,6 +210,7 @@ public class IpClientTest {
     @Mock private IpClientNetlinkMonitor mNetlinkMonitor;
     @Mock private PackageManager mPackageManager;
     @Mock private ApfFilter mApfFilter;
+    @Mock private DhcpClient mDhcpClient;
     @Mock private Dhcp6Client mDhcp6Client;
     @Mock private NetworkQuirkMetrics mQuirkMetrics;
     @Mock private Dhcp6AddrRegTracker mDhcp6AddrRegTracker;
@@ -237,6 +239,8 @@ public class IpClientTest {
         when(mDependencies.makeIpClientNetlinkMonitor(
                 any(), any(), any(), anyInt(), any(), any())).thenReturn(mNetlinkMonitor);
         when(mNetlinkMonitor.start()).thenReturn(true);
+        when(mDependencies.makeDhcpClient(any(), any(), any(), any()))
+                .thenReturn(mDhcpClient);
         when(mDependencies.makeDhcp6Client(any(), any(), any(), any(), any()))
                 .thenReturn(mDhcp6Client);
         when(mDependencies.getNetworkQuirkMetrics()).thenReturn(mQuirkMetrics);
@@ -1562,6 +1566,66 @@ public class IpClientTest {
 
         HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
         verify(mDependencies, times(1)).makeDhcp6Client(any(), any(), any(), any(), any());
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testClearMessagesOnDhcpClientQuit() throws Exception {
+        final IpClient ipc = makeIpClient(TEST_IFNAME);
+        final Handler handler = ipc.getHandler();
+
+        ProvisioningConfiguration.Builder config = new ProvisioningConfiguration.Builder()
+                .withoutIPv6()
+                .withoutIpReachabilityMonitor();
+        ipc.startProvisioning(config.build());
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Send delayed messages
+        handler.sendMessageDelayed(handler.obtainMessage(DhcpClient.CMD_PRE_DHCP_ACTION), 10000);
+
+        assertTrue(handler.hasMessages(DhcpClient.CMD_PRE_DHCP_ACTION));
+
+        // Transition to StoppingState
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Trigger DhcpClient CMD_ON_QUIT
+        ipc.sendMessage(DhcpClient.CMD_ON_QUIT);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Verify the message is cleared
+        assertFalse(handler.hasMessages(DhcpClient.CMD_PRE_DHCP_ACTION));
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testClearMessagesOnDhcp6ClientQuit() throws Exception {
+        final IpClient ipc = prepareDhcp6PdPreferredFlagTest();
+        final Handler handler = ipc.getHandler();
+
+        // trigger Dhcp6Client to be created
+        final IpPrefix prefix = new IpPrefix("2001:db8:1:2::/64");
+        onNewPrefix(prefix, TEST_PIO_FLAGS_P_SET, 1000 /* preferred */, 1500 /* valid */);
+        HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
+        verify(mDependencies).makeDhcp6Client(any(), any(), any(), any(), any());
+
+        // Send delayed messages
+        handler.sendMessageDelayed(handler.obtainMessage(Dhcp6Client.CMD_DHCP6_RESULT), 10000);
+
+        assertTrue(handler.hasMessages(Dhcp6Client.CMD_DHCP6_RESULT));
+
+        // Transition to StoppingState
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Trigger Dhcp6Client CMD_ON_QUIT
+        ipc.sendMessage(Dhcp6Client.CMD_ON_QUIT);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Verify the message is cleared
+        assertFalse(handler.hasMessages(Dhcp6Client.CMD_DHCP6_RESULT));
 
         ipc.shutdown();
     }
