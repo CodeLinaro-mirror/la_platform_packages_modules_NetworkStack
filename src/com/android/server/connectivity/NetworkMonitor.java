@@ -174,6 +174,7 @@ import com.android.networkstack.R;
 import com.android.networkstack.flags.Flags;
 import com.android.networkstack.metrics.DataStallDetectionStats;
 import com.android.networkstack.metrics.DataStallStatsUtils;
+import com.android.networkstack.metrics.NetworkStackStatsLog;
 import com.android.networkstack.metrics.NetworkValidationMetrics;
 import com.android.networkstack.netlink.TcpSocketTracker;
 import com.android.networkstack.util.CaptivePortalDataUtils;
@@ -2307,6 +2308,12 @@ public class NetworkMonitor extends StateMachine {
             mRetryBandwidthDelayMs = getResIntConfig(mContext,
                     R.integer.config_evaluating_bandwidth_min_retry_timer_ms,
                     INITIAL_REEVALUATE_DELAY_MS);
+            NetworkStackStatsLog.write_non_chained(
+                    NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED,
+                    Process.myUid(),
+                    null,
+                    NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_NETWORK_MONITOR_ENTER_EVALUATING_BANDWIDTH,
+                    1);
             sendMessage(CMD_EVALUATE_BANDWIDTH);
         }
 
