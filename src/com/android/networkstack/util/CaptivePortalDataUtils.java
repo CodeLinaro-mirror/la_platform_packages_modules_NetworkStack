@@ -38,7 +38,12 @@ public class CaptivePortalDataUtils {
 
     private static Uri getUriOrNull(JSONObject o, String key) throws JSONException {
         if (!o.has(key)) return null;
-        return Uri.parse(o.getString(key));
+        final Uri uri = Uri.parse(o.getString(key));
+        final String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            return null;
+        }
+        return uri;
     }
 
     /**
