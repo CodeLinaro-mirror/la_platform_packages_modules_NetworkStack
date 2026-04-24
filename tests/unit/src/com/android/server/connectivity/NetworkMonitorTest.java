@@ -1494,6 +1494,45 @@ public class NetworkMonitorTest {
     }
 
     @Test
+    public void testIsCaptivePortal_CapportApiNotPortalWithInvalidVenueInfoUrlScheme()
+            throws Exception {
+        setSslException(mHttpsConnection);
+        setStatus(mHttpConnection, 500);
+        setApiContent(mCapportApiConnection, "{'captive': false,"
+                + "'venue-info-url': 'content://example/payload'}");
+        runNetworkTest(TEST_AGENT_CONFIG, makeCapportLPs(), CELL_METERED_CAPABILITIES,
+                VALIDATION_RESULT_INVALID, 0 /* probesSucceeded */, null /* redirectUrl */);
+
+        final ArgumentCaptor<CaptivePortalData> capportCaptor = ArgumentCaptor.forClass(
+                CaptivePortalData.class);
+        verify(mCallbacks).notifyCaptivePortalDataChanged(capportCaptor.capture());
+        assertNull(capportCaptor.getValue().getVenueInfoUrl());
+    }
+
+    @Test
+    public void testIsCaptivePortal_CapportApiIsPortalWithInvalidPortalUrlScheme()
+            throws Exception {
+        setSslException(mHttpsConnection);
+        final long bytesRemaining = 10_000L;
+        final long secondsRemaining = 500L;
+        // Set content with invalid portal url.
+        setApiContent(mCapportApiConnection, "{'captive': true,"
+                + "'user-portal-url': 'content://example/payload',"
+                + "'venue-info-url': '" + TEST_VENUE_INFO_URL + "',"
+                + "'bytes-remaining': " + bytesRemaining + ","
+                + "'seconds-remaining': " + secondsRemaining + "}");
+        setPortal302(mHttpConnection);
+
+        runNetworkTest(TEST_AGENT_CONFIG, makeCapportLPs(), CELL_METERED_CAPABILITIES,
+                VALIDATION_RESULT_PORTAL, 0 /* probesSucceeded*/, TEST_LOGIN_URL);
+
+        verify(mCapportApiConnection).getResponseCode();
+
+        verify(mHttpConnection, times(1)).getResponseCode();
+        verify(mCallbacks, never()).notifyCaptivePortalDataChanged(any());
+    }
+
+    @Test
     public void testIsCaptivePortal_CapportApiNotPortalPartial() throws Exception {
         setSslException(mHttpsConnection);
         setStatus(mHttpConnection, 204);
