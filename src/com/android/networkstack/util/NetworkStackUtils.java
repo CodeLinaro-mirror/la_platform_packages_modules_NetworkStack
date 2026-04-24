@@ -477,19 +477,19 @@ public class NetworkStackUtils {
      *         RAM size (upper 32-bit), or -1 if not supported.
      */
     public static native long getApfCapabilities(@NonNull String ifName)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
 
     /**
      * Install APF program on the specified interface through Non-HAL API.
      */
     public static native void installPacketFilter(@NonNull String ifName, @NonNull byte[] filter)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
 
     /**
      * Read the APF RAM from the specified interface through Non-HAL API.
      */
     public static native boolean readPacketFilterRam(@NonNull String ifName, @NonNull byte[] output)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
 
     /**
      * Add an entry into the ARP cache.
