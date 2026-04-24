@@ -5092,7 +5092,7 @@ public class ApfFilter {
         pw.println("Mdns query filters:");
         pw.increaseIndent();
         if (mNumOfMdnsRuleToOffload == -1) {
-            pw.println("pass all mDNS packet");
+            pw.println("no mDNS query filters");
         } else {
             for (int i = 0; i < mOffloadRules.size(); ++i) {
                 final MdnsOffloadRule rule = mOffloadRules.get(i);
