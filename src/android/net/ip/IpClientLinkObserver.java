@@ -266,7 +266,9 @@ public class IpClientLinkObserver {
         if (DBG) {
             Log.d(mTag, operation + ": " + address + " on " + iface
                     + " flags " + "0x" + HexDump.toHexString(address.getFlags())
-                    + " scope " + address.getScope());
+                    + " scope " + address.getScope()
+                    + " deprecationTime " + address.getDeprecationTime()
+                    + " expirationTime " + address.getExpirationTime());
         }
     }
 
