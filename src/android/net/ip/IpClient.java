@@ -143,6 +143,7 @@ import android.os.ConditionVariable;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Message;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceSpecificException;
 import android.os.SystemClock;
@@ -4034,12 +4035,24 @@ public class IpClient extends StateMachine {
                 case DhcpClient.CMD_ON_QUIT:
                     // DHCPv4 quit early for some reason.
                     logError("Unexpected CMD_ON_QUIT from DHCPv4.");
+                    NetworkStackStatsLog.write_non_chained(
+                            NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED,
+                            Process.myUid(),
+                            null,
+                            NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_DHCP_CLIENT_EARLY_QUIT,
+                            1);
                     mDhcpClient = null;
                     break;
 
                 case Dhcp6Client.CMD_ON_QUIT:
                     // DHCPv6 quit early for some reason.
                     logError("Unexpected CMD_ON_QUIT from DHCPv6.");
+                    NetworkStackStatsLog.write_non_chained(
+                            NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED,
+                            Process.myUid(),
+                            null,
+                            NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_DHCP6_CLIENT_EARLY_QUIT,
+                            1);
                     mDhcp6Client = null;
                     break;
 
