@@ -249,18 +249,40 @@ public class DhcpClient extends StateMachine {
     // Command to rebind the leased IPv4 address on L2 roaming happened.
     public static final int CMD_REFRESH_LINKADDRESS         = PUBLIC_BASE + 12;
 
-    /**
-     * Get the list of messages that DhcpClient can send to IpClient.
-     */
-    public static int[] getMessagesToIpClient() {
-        return new int[] {
+    private static final int[] ALLOWED_MESSAGES_TO_CONTROLLER = new int[] {
             CMD_PRE_DHCP_ACTION,
             CMD_POST_DHCP_ACTION,
             CMD_CONFIGURE_LINKADDRESS,
             CMD_CLEAR_LINKADDRESS,
             CMD_ON_QUIT,
             CMD_START_PRECONNECTION,
-        };
+    };
+
+    /**
+     * Get the list of messages that DhcpClient can send to IpClient.
+     */
+    public static int[] getMessagesToIpClient() {
+        return ALLOWED_MESSAGES_TO_CONTROLLER;
+    }
+
+    private static boolean isMessageToIpClient(int what) {
+        for (int i = 0; i < ALLOWED_MESSAGES_TO_CONTROLLER.length; i++) {
+            if (what == ALLOWED_MESSAGES_TO_CONTROLLER[i]) return true;
+        }
+        return false;
+    }
+
+    private void sendMessageToController(int what) {
+        sendMessageToController(what, 0, 0, null);
+    }
+
+
+    private void sendMessageToController(int what, int arg1, int arg2, Object obj) {
+        if (!isMessageToIpClient(what)) {
+            throw new IllegalArgumentException("Message " + what
+                    + " is not in getMessagesToIpClient list");
+        }
+        mController.sendMessage(what, arg1, arg2, obj);
     }
 
     /* Message.arg1 arguments to CMD_POST_DHCP_ACTION notification */
@@ -911,13 +933,13 @@ public class DhcpClient extends StateMachine {
 
     private void notifySuccess() {
         maybeSaveLeaseToIpMemoryStore();
-        mController.sendMessage(
+        sendMessageToController(
                 CMD_POST_DHCP_ACTION, DHCP_SUCCESS, 0, new DhcpResults(mDhcpLease));
     }
 
     private void notifyFailure(int arg) {
         setLeaseExpiredToIpMemoryStore();
-        mController.sendMessage(CMD_POST_DHCP_ACTION, arg, 0, null);
+        sendMessageToController(CMD_POST_DHCP_ACTION, arg, 0, null);
     }
 
     private void acceptDhcpResults(DhcpResults results, String msg) {
@@ -958,7 +980,7 @@ public class DhcpClient extends StateMachine {
     @Override
     protected void onQuitting() {
         Log.d(TAG, "onQuitting");
-        mController.sendMessage(CMD_ON_QUIT);
+        sendMessageToController(CMD_ON_QUIT);
     }
 
     abstract class LoggingState extends State {
@@ -1019,7 +1041,7 @@ public class DhcpClient extends StateMachine {
         @Override
         public void enter() {
             super.enter();
-            mController.sendMessage(CMD_PRE_DHCP_ACTION);
+            sendMessageToController(CMD_PRE_DHCP_ACTION);
         }
 
         @Override
@@ -1474,7 +1496,7 @@ public class DhcpClient extends StateMachine {
 
             l2Packet.dstMacAddress = MacAddress.fromBytes(DhcpPacket.ETHER_BROADCAST);
             l2Packet.payload = Arrays.copyOf(packet.array(), packet.limit());
-            mController.sendMessage(CMD_START_PRECONNECTION, l2Packet);
+            sendMessageToController(CMD_START_PRECONNECTION, 0, 0, l2Packet);
         }
     }
 
@@ -1546,7 +1568,7 @@ public class DhcpClient extends StateMachine {
             // Tell IpManager to clear the IPv4 address. There is no need to
             // wait for confirmation since any subsequent packets are sent from
             // INADDR_ANY anyway (DISCOVER, REQUEST).
-            mController.sendMessage(CMD_CLEAR_LINKADDRESS);
+            sendMessageToController(CMD_CLEAR_LINKADDRESS);
         }
     }
 
@@ -1559,7 +1581,7 @@ public class DhcpClient extends StateMachine {
             // IpClient sees the IP address appear, it will enter provisioned state without any
             // configuration information from DHCP. http://b/146850745.
             notifySuccess();
-            mController.sendMessage(CMD_CONFIGURE_LINKADDRESS, mDhcpLease.leaseDuration, 0,
+            sendMessageToController(CMD_CONFIGURE_LINKADDRESS, mDhcpLease.leaseDuration, 0,
                     mDhcpLease.ipAddress);
         }
 
@@ -2136,7 +2158,7 @@ public class DhcpClient extends StateMachine {
 
             // Restore power save and suspend optimization if it was disabled before.
             if (mRegisteredForPreDhcpNotification) {
-                mController.sendMessage(CMD_POST_DHCP_ACTION, DHCP_IPV6_ONLY, 0, null);
+                sendMessageToController(CMD_POST_DHCP_ACTION, DHCP_IPV6_ONLY, 0, null);
             }
         }
 
