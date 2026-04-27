@@ -47,6 +47,7 @@ import android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_NATT_KEEPALIVE
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_NON_DHCP4
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_PING_REQUEST_REPLIED
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_TCP_PORT7_UNICAST
+import android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_UDP_NBNS
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_ICMP6_ECHO_REQUEST_INVALID
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_ICMP6_ECHO_REQUEST_REPLIED
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_MLD_INVALID
@@ -4228,6 +4229,46 @@ class ApfFilterTest {
             program,
             HexDump.hexStringToByteArray(fragmentTcpPkt),
             PASSED_IPV4
+        )
+    }
+
+    @Test
+    fun testIPv4UdpPort137Filter() {
+        val apfConfig = getDefaultConfig()
+        apfConfig.multicastFilter = false
+        val apfFilter = getApfFilter(apfConfig)
+        val program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 2)
+
+        // Drop IPv4 UDP port 137 packet
+        // Using scapy to generate IPv4 UDP port 137 packet:
+        // eth = Ether(src="00:01:02:03:04:05", dst="01:02:03:04:05:06")
+        // ip = IP(src='10.0.0.6', dst='10.0.0.5')
+        // udp = UDP(sport=53, dport=137)
+        // pkt = eth/ip/udp
+        val udpPort137Pkt = """
+            01020304050600010203040508004500001c00010000401166c60a0000060a000005003500890008eb15
+        """.replace("\\s+".toRegex(), "").trim()
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            HexDump.hexStringToByteArray(udpPort137Pkt),
+            DROPPED_IPV4_UDP_NBNS
+        )
+
+        // Drop IPv4 UDP port 137 broadcast packet
+        // Using scapy to generate IPv4 UDP port 137 broadcast packet:
+        // eth = Ether(src="00:01:02:03:04:05", dst="ff:ff:ff:ff:ff:ff")
+        // ip = IP(src='10.0.0.6', dst='255.255.255.255')
+        // udp = UDP(sport=53, dport=137)
+        // pkt = eth/ip/udp
+        val udpPort137BcastPkt = """
+            ffffffffffff00010203040508004500001c00010000401170cb0a000006ffffffff003500890008f51a
+        """.replace("\\s+".toRegex(), "").trim()
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            HexDump.hexStringToByteArray(udpPort137BcastPkt),
+            DROPPED_IPV4_UDP_NBNS
         )
     }
 

@@ -29,6 +29,7 @@ import static android.net.apf.ApfConstants.DHCP_CLIENT_PORT;
 import static android.net.apf.ApfConstants.DHCP_SERVER_PORT;
 import static android.net.apf.ApfConstants.DNS_HEADER_LEN;
 import static android.net.apf.ApfConstants.ECHO_PORT;
+import static android.net.apf.ApfConstants.NBNS_PORT;
 import static android.net.apf.ApfConstants.ETH_DEST_ADDR_OFFSET;
 import static android.net.apf.ApfConstants.ETH_ETHERTYPE_OFFSET;
 import static android.net.apf.ApfConstants.ETH_HEADER_LEN;
@@ -161,6 +162,7 @@ import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_NATT_KEEPAL
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_NON_DHCP4;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_PING_REQUEST_REPLIED;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_TCP_PORT7_UNICAST;
+import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV4_UDP_NBNS;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_ICMP6_ECHO_REQUEST_INVALID;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_ICMP6_ECHO_REQUEST_REPLIED;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_IPV6_MLD_INVALID;
@@ -3790,8 +3792,18 @@ public class ApfFilter {
         // low power standby port filter is only enabled in APFv6+.
         if (!enableHandleLowPowerStandbyPortsFilter()) {
             gen.defineLabel(skipTcp);
+            // Check it's UDP and not a fragment (or is the initial fragment).
+            final short skipUdp = gen.getUniqueLabel();
+            gen.addJumpIfNotUnfragmentedIPv4Protocol(IPPROTO_UDP, skipUdp);
+            // Drop if destination port is 137.
+            gen.addLoad16R1IndexedIntoR0(TCP_UDP_DESTINATION_PORT_OFFSET);
+            gen.addCountAndDropIfR0Equals(NBNS_PORT, DROPPED_IPV4_UDP_NBNS);
+            gen.defineLabel(skipUdp);
             return;
         }
+
+        // Note: we don't need a specific port filter in low-power standby mode, as the TCP/UDP
+        // filter in this mode is based on a port allowlist.
 
         // APFv6+ guaranteed, R1 is not clobbered
 

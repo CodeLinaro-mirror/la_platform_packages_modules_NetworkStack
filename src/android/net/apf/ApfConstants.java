@@ -304,6 +304,7 @@ public final class ApfConstants {
     public static final byte[] MDNS_IPV6_ADDR = InetAddresses.parseNumericAddress(
             "FF02::FB").getAddress();
     public static final int ECHO_PORT = 7;
+    public static final int NBNS_PORT = 137;
     // NOTE: this must be added to the IPv4 header length in MemorySlot.IPV4_HEADER_SIZE, or the
     // IPv6 header length.
     public static final int DHCP_CLIENT_MAC_OFFSET = ETH_HEADER_LEN + UDP_HEADER_LEN + 28;
