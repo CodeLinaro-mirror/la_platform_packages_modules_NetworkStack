@@ -79,14 +79,35 @@ public class Dhcp6Client extends StateMachine {
     // Notification from DHCPv6 state machine before quitting
     public static final int CMD_ON_QUIT = PUBLIC_BASE + 4;
 
+    private static final int[] ALLOWED_MESSAGES_TO_CONTROLLER = new int[] {
+            CMD_DHCP6_RESULT,
+            CMD_ON_QUIT,
+    };
+
     /**
      * Get the list of messages that Dhcp6Client can send to IpClient.
      */
     public static int[] getMessagesToIpClient() {
-        return new int[] {
-            CMD_DHCP6_RESULT,
-            CMD_ON_QUIT,
-        };
+        return ALLOWED_MESSAGES_TO_CONTROLLER;
+    }
+
+    private static boolean isMessageToIpClient(int what) {
+        for (int i = 0; i < ALLOWED_MESSAGES_TO_CONTROLLER.length; i++) {
+            if (what == ALLOWED_MESSAGES_TO_CONTROLLER[i]) return true;
+        }
+        return false;
+    }
+
+    private void sendMessageToController(int what) {
+        sendMessageToController(what, 0, 0, null);
+    }
+
+    private void sendMessageToController(int what, int arg1, int arg2, Object obj) {
+        if (!isMessageToIpClient(what)) {
+            throw new IllegalArgumentException("Message " + what
+                    + " is not in getMessagesToIpClient list");
+        }
+        mController.sendMessage(what, arg1, arg2, obj);
     }
 
     // Internal messages.
@@ -222,7 +243,7 @@ public class Dhcp6Client extends StateMachine {
     @Override
     protected void onQuitting() {
         Log.d(TAG, "onQuitting");
-        mController.sendMessage(CMD_ON_QUIT);
+        sendMessageToController(CMD_ON_QUIT);
     }
 
     /**
@@ -432,7 +453,7 @@ public class Dhcp6Client extends StateMachine {
     }
 
     private void notifyPrefixDelegation(int result, @Nullable final List<IaPrefixOption> ipos) {
-        mController.sendMessage(CMD_DHCP6_RESULT, result, 0, ipos);
+        sendMessageToController(CMD_DHCP6_RESULT, result, 0, ipos);
     }
 
     private void clearDhcp6State() {
