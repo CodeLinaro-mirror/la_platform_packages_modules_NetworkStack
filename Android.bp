@@ -205,6 +205,7 @@ java_defaults {
     jni_libs: [
         "libnativehelper_compat_libc++",
         "libnetworkstackutilsjni",
+        "libnl_for_apk",
         "libcom_android_networkstack_com_android_net_module_util_jni_CommonConnectivityJni",
     ],
     // Resources already included in NetworkStackBase
@@ -258,10 +259,10 @@ cc_library_shared {
     shared_libs: [
         "liblog",
         "libnativehelper_compat_libc++",
+        "libnl_for_apk",
     ],
     static_libs: [
         "libnetjniutils",
-        "libnl_static",
     ],
     cflags: [
         "-Wall",
