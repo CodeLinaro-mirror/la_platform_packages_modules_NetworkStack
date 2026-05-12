@@ -683,11 +683,13 @@ public class NetworkMonitor extends StateMachine {
         mReevaluateWhenResumeEnabled = deps.isFeatureEnabled(
                 context, NetworkStackUtils.REEVALUATE_WHEN_RESUME);
         mAsyncPrivdnsResolutionEnabled = deps.isFeatureEnabled(context,
-                NetworkStackUtils.NETWORKMONITOR_ASYNC_PRIVDNS_RESOLUTION);
+                NetworkStackUtils.NETWORKMONITOR_ASYNC_PRIVDNS_RESOLUTION)
+                || deps.networkMonitorDnsDdr();
         mUseCapportDataInFallBackEnabled = deps.isFeatureNotChickenedOut(context,
                 NetworkStackUtils.NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK);
         mDdrEnabled = mAsyncPrivdnsResolutionEnabled
-                && deps.isFeatureEnabled(context, NetworkStackUtils.DNS_DDR_VERSION)
+                && (deps.isFeatureEnabled(context, NetworkStackUtils.DNS_DDR_VERSION)
+                        || deps.networkMonitorDnsDdr())
                 && deps.isFeatureSupported(mContext, FEATURE_DDR_IN_CONNECTIVITY)
                 && deps.isFeatureSupported(mContext, FEATURE_DDR_IN_DNSRESOLVER);
         mUseHttps = getUseHttpsValidation();
@@ -3858,6 +3860,13 @@ public class NetworkMonitor extends StateMachine {
          */
         public boolean networkMonitorRedactVenueInfoUrl() {
             return Flags.networkMonitorRedactVenueInfoUrl();
+        }
+
+        /**
+         * Check whether to enable DDR in NetworkMonitor.
+         */
+        public boolean networkMonitorDnsDdr() {
+            return Flags.networkMonitorDnsDdr();
         }
 
         /**

@@ -444,6 +444,7 @@ public class NetworkMonitorTest {
         setTcpPollingInterval(DataStallUtils.DEFAULT_TCP_POLLING_INTERVAL_MS);
 
         doReturn(false).when(mDependencies).networkMonitorRedactVenueInfoUrl();
+        doReturn(false).when(mDependencies).networkMonitorDnsDdr();
 
         doAnswer((invocation) -> {
             URL url = invocation.getArgument(0);
@@ -2562,6 +2563,34 @@ public class NetworkMonitorTest {
                 eq(FEATURE_DDR_IN_CONNECTIVITY));
         doReturn(true).when(mDependencies).isFeatureSupported(any(),
                 eq(FEATURE_DDR_IN_DNSRESOLVER));
+    }
+
+    private void setDdrEnabledViaAconfigForTest() {
+        doReturn(true).when(mDependencies).networkMonitorDnsDdr();
+        doReturn(true).when(mDependencies).isFeatureSupported(any(),
+                eq(FEATURE_DDR_IN_CONNECTIVITY));
+        doReturn(true).when(mDependencies).isFeatureSupported(any(),
+                eq(FEATURE_DDR_IN_DNSRESOLVER));
+    }
+
+    @Test
+    public void testPrivateDnsDiscoveryWithDdr_AconfigFlag() throws Exception {
+        setDdrEnabledViaAconfigForTest();
+        final String svcb = "1 doh.google alpn=h2,h3 port=443 ipv4hint=192.0.2.100 "
+                + "ipv6hint=2001:db8::100 dohpath=/dns-query{?dns}";
+        setStatus(mHttpsConnection, 204);
+        setStatus(mHttpConnection, 204);
+        mFakeDns.setAnswer("_dns.resolver.arpa", () -> new String[] { svcb }, TYPE_SVCB,
+                FLAG_TRY_ALL_SERVERS);
+
+        WrappedNetworkMonitor wnm = makeCellNotMeteredNetworkMonitor();
+        wnm.notifyPrivateDnsSettingsChanged(new PrivateDnsConfig(true));
+        notifyNetworkConnected(wnm, CELL_NOT_METERED_CAPABILITIES);
+        verifyNetworkTestedValidFromHttps(1);
+        verify(mCallbacks, timeout(HANDLER_TIMEOUT_MS).times(1)).notifyPrivateDnsConfigResolved(
+                matchPrivateDnsConfigParcelWithDohOnly("doh.google" /* dohName */,
+                        new String[0] /* dohIps */, "/dns-query{?dns}" /* dohPath */,
+                        443 /* dohPort */));
     }
 
     @Test

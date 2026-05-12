@@ -42,3 +42,10 @@ flag {
     description: "Use NoThrow methods in PacketReader and related classes."
     bug: "476434241"
 }
+
+flag {
+    name: "network_monitor_dns_ddr"
+    namespace: "com_android_networkstack"
+    description: "Enable DDR in NetworkMonitor"
+    bug: "240360677"
+}
