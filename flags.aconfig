@@ -47,5 +47,5 @@ flag {
     name: "network_monitor_dns_ddr"
     namespace: "com_android_networkstack"
     description: "Enable DDR in NetworkMonitor"
-    bug: "240360677"
+    bug: "465367823"
 }
