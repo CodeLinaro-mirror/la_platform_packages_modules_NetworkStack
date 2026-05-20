@@ -3778,19 +3778,16 @@ public class ApfFilter {
         // - R1 is safe from clobbering by these instructions in APFv6, allowing its preloaded
         // value to be used reliably.
         // - low power standby port filtering is only supported in APFv6+.
-        gen.addLoadFromMemory(R1, MemorySlot.IPV4_HEADER_SIZE);
 
-        final short skipTcp = gen.getUniqueLabel();
-
-        // Check it's TCP and not a fragment (or is the initial fragment).
-        gen.addJumpIfNotUnfragmentedIPv4Protocol(IPPROTO_TCP, skipTcp);
-
-        // Drop if destination port is 7.
-        gen.addLoad16R1IndexedIntoR0(TCP_UDP_DESTINATION_PORT_OFFSET);
-        gen.addCountAndDropIfR0Equals(ECHO_PORT, DROPPED_IPV4_TCP_PORT7_UNICAST);
-
-        // low power standby port filter is only enabled in APFv6+.
         if (!enableHandleLowPowerStandbyPortsFilter()) {
+            gen.addLoadFromMemory(R1, MemorySlot.IPV4_HEADER_SIZE);
+            final short skipTcp = gen.getUniqueLabel();
+            // Check it's TCP and not a fragment (or is the initial fragment).
+            gen.addJumpIfNotUnfragmentedIPv4Protocol(IPPROTO_TCP, skipTcp);
+
+            // Drop if destination port is 7.
+            gen.addLoad16R1IndexedIntoR0(TCP_UDP_DESTINATION_PORT_OFFSET);
+            gen.addCountAndDropIfR0Equals(ECHO_PORT, DROPPED_IPV4_TCP_PORT7_UNICAST);
             gen.defineLabel(skipTcp);
             // Check it's UDP and not a fragment (or is the initial fragment).
             final short skipUdp = gen.getUniqueLabel();
@@ -3804,6 +3801,11 @@ public class ApfFilter {
 
         // Note: we don't need a specific port filter in low-power standby mode, as the TCP/UDP
         // filter in this mode is based on a port allowlist.
+        gen.addLoadFromMemory(R1, MemorySlot.IPV4_HEADER_SIZE);
+        final short skipTcp = gen.getUniqueLabel();
+        // Check it's TCP and not a fragment (or is the initial fragment).
+        gen.addJumpIfNotUnfragmentedIPv4Protocol(IPPROTO_TCP, skipTcp);
+        gen.addLoad16R1IndexedIntoR0(TCP_UDP_DESTINATION_PORT_OFFSET);
 
         // APFv6+ guaranteed, R1 is not clobbered
 
