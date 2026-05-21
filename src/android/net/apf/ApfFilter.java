@@ -2535,11 +2535,11 @@ public class ApfFilter {
         // If any NAT-T keepalive filter matches, drop
         generateV4NattKeepaliveFilters(gen);
 
-        generateV4TcpUdpPortFilter(gen);
-
         if (enableIpv4PingOffload()) {
             generateUnicastIpv4PingOffload((ApfV6GeneratorBase<?>) gen);
         }
+
+        generateV4TcpUdpPortFilter(gen);
 
         if (mMulticastFilter) {
             // Otherwise, this is an IPv4 unicast, pass
