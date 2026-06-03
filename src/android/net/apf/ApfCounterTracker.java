@@ -19,6 +19,7 @@ package android.net.apf;
 import static android.net.apf.ApfCounterTracker.Counter.APF_PROGRAM_ID;
 import static android.net.apf.ApfCounterTracker.Counter.FILTER_AGE_SECONDS;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.util.ArrayMap;
 import android.util.Log;
@@ -33,9 +34,8 @@ import java.util.Map;
 
 /**
  * Counter class for {@code ApfFilter}.
- *
- * @hide
  */
+@Hide
 public class ApfCounterTracker {
     /**
      * APF packet counters.

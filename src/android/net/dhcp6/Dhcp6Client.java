@@ -22,6 +22,7 @@ import static com.android.net.module.util.dhcp6.Dhcp6Packet.IAID;
 import static com.android.net.module.util.dhcp6.Dhcp6Packet.PrefixDelegation;
 import static com.android.net.module.util.NetworkStackConstants.RFC7421_PREFIX_LENGTH;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.net.ip.IpClient;
 import android.os.Message;
@@ -52,9 +53,8 @@ import java.util.function.IntSupplier;
  * A DHCPv6 client.
  *
  * So far only support IA_PD (prefix delegation), not for IA_NA/IA_TA yet.
- *
- * @hide
  */
+@Hide
 public class Dhcp6Client extends StateMachine {
     private static final String TAG = Dhcp6Client.class.getSimpleName();
     private static final boolean DBG = true;
@@ -232,9 +232,8 @@ public class Dhcp6Client extends StateMachine {
 
     /**
      * Quit the Dhcp6 StateMachine.
-     *
-     * @hide
      */
+    @Hide
     public void doQuit() {
         Log.d(TAG, "doQuit");
         quit();

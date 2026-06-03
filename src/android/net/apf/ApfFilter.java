@@ -256,6 +256,7 @@ import static com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_LEN;
 import static com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_NODE_LOCAL_ALL_NODES_MULTICAST;
 
 import android.annotation.ChecksSdkIntAtLeast;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresApi;
@@ -326,9 +327,8 @@ import java.util.Set;
  * <p>
  * Threading model: this class is not thread-safe and can only be accessed from IpClient's
  * handler thread.
- *
- * @hide
  */
+@Hide
 public class ApfFilter {
 
     /**

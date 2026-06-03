@@ -24,6 +24,7 @@ import static com.android.net.module.util.NetworkStackConstants.TYPE_PTR;
 import static com.android.net.module.util.NetworkStackConstants.TYPE_SRV;
 import static com.android.net.module.util.NetworkStackConstants.TYPE_TXT;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresApi;
@@ -45,9 +46,8 @@ import java.util.Set;
 
 /**
  * Collection of utilities for APF mDNS functionalities.
- *
- * @hide
  */
+@Hide
 public class ApfMdnsUtils {
 
     public static class MdnsRules {

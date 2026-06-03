@@ -18,6 +18,7 @@ package android.net.apf;
 
 import static android.system.OsConstants.ARPHRD_ETHER;
 
+import android.annotation.Hide;
 import android.system.ErrnoException;
 import android.system.OsConstants;
 
@@ -32,8 +33,8 @@ import java.io.IOException;
  * A controller class for APF (Android Packet Filtering) related operations.
  *
  * This class contains the glue logic for ApfFilter related logic management.
- * @hide
  */
+@Hide
 public class ApfController {
 
     /**

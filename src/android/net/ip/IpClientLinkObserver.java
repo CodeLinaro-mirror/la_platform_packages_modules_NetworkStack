@@ -31,6 +31,7 @@ import static com.android.net.module.util.netlink.NetlinkConstants.RTPROT_KERNEL
 import static com.android.net.module.util.netlink.NetlinkConstants.RTPROT_RA;
 import static com.android.net.module.util.netlink.NetlinkConstants.RT_SCOPE_UNIVERSE;
 
+import android.annotation.Hide;
 import android.app.AlarmManager;
 import android.content.Context;
 import android.net.InetAddresses;
@@ -95,9 +96,8 @@ import java.util.concurrent.TimeUnit;
  * Threading model: This class is not thread-safe, i.e. all accesses occur on the IpClient handler.
  *
  * TODO: pass the LinkProperties directly to the update() callback.
- *
- * @hide
  */
+@Hide
 public class IpClientLinkObserver {
     private final String mTag;
 

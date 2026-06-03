@@ -97,6 +97,7 @@ import static com.android.networkstack.util.NetworkStackUtils.createInet6Address
 import static com.android.networkstack.util.NetworkStackUtils.macAddressToEui64;
 import static com.android.server.util.PermissionUtil.enforceNetworkStackCallingPermission;
 
+import android.annotation.Hide;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -237,9 +238,8 @@ import java.util.stream.Collectors;
  * IpClient is designed to be instantiated as soon as the interface name is
  * known and can be as long-lived as the class containing it (i.e. declaring
  * it "private final" is okay).
- *
- * @hide
  */
+@Hide
 public class IpClient extends StateMachine {
     private static final String TAG = IpClient.class.getSimpleName();
     private static final boolean DBG = false;
@@ -588,9 +588,8 @@ public class IpClient extends StateMachine {
 
     /**
      * The IpClientCommands constant values.
-     *
-     * @hide
      */
+    @Hide
     public static class IpClientCommands {
         private IpClientCommands() {
         }
@@ -634,9 +633,8 @@ public class IpClient extends StateMachine {
 
     /**
      * The ApfShellCommands constant values.
-     *
-     * @hide
      */
+    @Hide
     public static class ApfShellCommands {
         private ApfShellCommands() {
         }

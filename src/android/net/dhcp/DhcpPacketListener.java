@@ -16,6 +16,7 @@
 
 package android.net.dhcp;
 
+import android.annotation.Hide;
 import android.os.Handler;
 import android.system.Os;
 import android.util.Log;
@@ -33,8 +34,8 @@ import java.net.SocketException;
 
 /**
  * A {@link FdEventsReader} to receive and parse {@link DhcpPacket}.
- * @hide
  */
+@Hide
 abstract class DhcpPacketListener extends FdEventsReader<DhcpPacketListener.Payload> {
     static final class Payload {
         protected final byte[] mBytes = new byte[DhcpPacket.MAX_LENGTH];

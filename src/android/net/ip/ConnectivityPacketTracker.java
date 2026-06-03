@@ -25,6 +25,7 @@ import static android.system.OsConstants.SOCK_RAW;
 
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PRIVATE;
 
+import android.annotation.Hide;
 import android.net.util.ConnectivityPacketSummary;
 import android.os.Handler;
 import android.os.SystemClock;
@@ -65,9 +66,8 @@ import java.util.Objects;
  *     echo -n H3XSTR1NG | sed -e 's/\([0-9A-F][0-9A-F]\)/\1 /g' -e 's/^/000000 /'
  *                       | text2pcap - -
  *                       | tcpdump -n -vv -e -r -
- *
- * @hide
  */
+@Hide
 public class ConnectivityPacketTracker {
     /**
      * Dependencies class for testing.

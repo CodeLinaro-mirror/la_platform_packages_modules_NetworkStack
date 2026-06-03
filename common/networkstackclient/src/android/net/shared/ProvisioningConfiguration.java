@@ -26,6 +26,7 @@ import static android.net.ip.IIpClient.PROV_IPV6_SLAAC;
 import static android.net.shared.ParcelableUtil.fromParcelableArray;
 import static android.net.shared.ParcelableUtil.toParcelableArray;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.InformationElementParcelable;
@@ -69,8 +70,8 @@ import java.util.StringJoiner;
  * The specified provisioning configuration will only be active until
  * IIpClient#stop() is called. Future calls to IIpClient#startProvisioning()
  * must specify the configuration again.
- * @hide
  */
+@Hide
 public class ProvisioningConfiguration {
     private static final String TAG = "ProvisioningConfiguration";
 

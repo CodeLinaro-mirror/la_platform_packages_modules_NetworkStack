@@ -15,6 +15,7 @@
  */
 package android.net.captiveportal;
 
+import android.annotation.Hide;
 import android.net.CaptivePortalData;
 
 import androidx.annotation.NonNull;
@@ -22,8 +23,8 @@ import androidx.annotation.Nullable;
 
 /**
  * Captive portal probe detection result including capport API detection result.
- * @hide
  */
+@Hide
 public class CapportApiProbeResult extends CaptivePortalProbeResult {
     // CaptivePortalData may be null if the capport API does not send any valid reply.
     @Nullable

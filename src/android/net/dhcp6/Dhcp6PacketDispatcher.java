@@ -29,6 +29,7 @@ import static com.android.net.module.util.NetworkStackConstants.DHCP6_CLIENT_POR
 import static com.android.net.module.util.NetworkStackConstants.DHCP_MAX_LENGTH;
 import static com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_ANY;
 
+import android.annotation.Hide;
 import android.net.util.SocketUtils;
 import android.os.Handler;
 import android.system.ErrnoException;
@@ -59,8 +60,8 @@ import java.util.Objects;
 /**
  * Dispatch DHCPv6 messages according to their DHCP Message type (see "Message Types" at
  * https://www.iana.org/assignments/dhcpv6-parameters/dhcpv6-parameters.xhtml).
- * @hide
  */
+@Hide
 public class Dhcp6PacketDispatcher extends FdEventsReader<Dhcp6PacketDispatcher.Payload> {
     private static final String TAG = Dhcp6PacketDispatcher.class.getSimpleName();
     protected final String mInterfaceName;

@@ -58,6 +58,7 @@ import static com.android.net.module.util.SocketUtils.closeSocketQuietly;
 import static com.android.networkstack.util.NetworkStackUtils.DHCP_IP_CONFLICT_DETECT_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.DHCP_SLOW_RETRANSMISSION_VERSION;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.net.DhcpResults;
 import android.net.InetAddresses;
@@ -141,9 +142,8 @@ import java.util.Random;
  * - Does not support BOOTP servers. DHCP has been around since 1993, should be everywhere now.
  * - Requests the "broadcast" option, but does nothing with it.
  * - Rejects invalid subnet masks such as 255.255.255.1 (current code treats that as 255.255.255.0).
- *
- * @hide
  */
+@Hide
 public class DhcpClient extends StateMachine {
 
     private static final String TAG = "DhcpClient";
@@ -969,9 +969,8 @@ public class DhcpClient extends StateMachine {
 
     /**
      * Quit the DhcpStateMachine.
-     *
-     * @hide
      */
+    @Hide
     public void doQuit() {
         Log.d(TAG, "doQuit");
         quit();
