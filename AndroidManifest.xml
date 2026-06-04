@@ -54,7 +54,8 @@
     <application
         android:extractNativeLibs="false"
         android:persistent="true"
-        android:process="com.android.networkstack.process">
+        android:process="com.android.networkstack.process"
+        android:networkSecurityConfig="@xml/network_security_config">
         <service android:name="com.android.server.NetworkStackService"
                  android:exported="true"
                  android:permission="android.permission.MAINLINE_NETWORK_STACK">
