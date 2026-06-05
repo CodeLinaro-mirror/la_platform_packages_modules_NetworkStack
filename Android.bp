@@ -346,6 +346,7 @@ java_library_static {
     name: "statsprotos",
     proto: {
         type: "lite",
+        include_dirs: ["frameworks/proto_logging"],
     },
     srcs: [
         "src/com/android/networkstack/metrics/stats.proto",
