@@ -46,13 +46,16 @@
     <!-- Signature permission defined in NetworkStackStub -->
     <uses-permission android:name="android.permission.MAINLINE_NETWORK_STACK" />
     <!-- Crash while reading deviceownerName security exception  -->
-    <uses-permission android:name="android.permission.MANAGE_USERS"/>
+    <uses-permission android:name="android.permission.MANAGE_USERS" />
+    <!-- PowerManager.getActiveLowPowerStandbyPorts (for TV form factor) -->
+    <uses-permission android:name="android.permission.MANAGE_LOW_POWER_STANDBY" />
     <!-- ends here -->
 
     <application
         android:extractNativeLibs="false"
         android:persistent="true"
-        android:process="com.android.networkstack.process">
+        android:process="com.android.networkstack.process"
+        android:networkSecurityConfig="@xml/network_security_config">
         <service android:name="com.android.server.NetworkStackService"
                  android:exported="true"
                  android:permission="android.permission.MAINLINE_NETWORK_STACK">

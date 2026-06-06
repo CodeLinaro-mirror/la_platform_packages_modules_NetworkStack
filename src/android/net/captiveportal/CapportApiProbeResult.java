@@ -15,34 +15,42 @@
  */
 package android.net.captiveportal;
 
+import android.annotation.Hide;
+import android.net.CaptivePortalData;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.android.networkstack.apishim.common.CaptivePortalDataShim;
-
 /**
  * Captive portal probe detection result including capport API detection result.
- * @hide
  */
+@Hide
 public class CapportApiProbeResult extends CaptivePortalProbeResult {
     // CaptivePortalData may be null if the capport API does not send any valid reply.
     @Nullable
-    private final CaptivePortalDataShim mCapportData;
+    private final CaptivePortalData mCapportData;
+
+    @Nullable
+    public final String mCapportOptInString;
 
     public CapportApiProbeResult(@NonNull CaptivePortalProbeResult result,
-            @Nullable CaptivePortalDataShim capportData) {
-        this(result.mHttpResponseCode, result.redirectUrl, result.detectUrl, capportData,
+            @Nullable String capportOptInString,
+            @Nullable CaptivePortalData capportData) {
+        this(result.mHttpResponseCode, result.redirectUrl, result.detectUrl,
+                result.probeSpec, capportOptInString, capportData,
                 result.probeType);
     }
 
     public CapportApiProbeResult(int httpResponseCode, @Nullable String redirectUrl,
-            @Nullable String detectUrl, @Nullable CaptivePortalDataShim capportData,
+            @Nullable String detectUrl, @Nullable CaptivePortalProbeSpec probeSpec,
+            @Nullable String capportOptInString, @Nullable CaptivePortalData capportData,
             int probeType) {
-        super(httpResponseCode, redirectUrl, detectUrl, probeType);
+        super(httpResponseCode, redirectUrl, detectUrl, probeSpec, probeType);
+        mCapportOptInString = capportOptInString;
         mCapportData = capportData;
     }
 
-    public CaptivePortalDataShim getCaptivePortalData() {
+    public CaptivePortalData getCaptivePortalData() {
         return mCapportData;
     }
 }

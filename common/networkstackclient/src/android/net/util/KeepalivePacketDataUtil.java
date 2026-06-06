@@ -16,6 +16,7 @@
 
 package android.net.util;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.KeepalivePacketData;
@@ -23,7 +24,6 @@ import android.net.NattKeepalivePacketData;
 import android.net.NattKeepalivePacketDataParcelable;
 import android.net.TcpKeepalivePacketData;
 import android.net.TcpKeepalivePacketDataParcelable;
-import android.os.Build;
 import android.util.Log;
 
 import java.net.InetAddress;
@@ -35,8 +35,8 @@ import java.nio.ByteOrder;
  *
  * TODO: move to networkstack-client library when it is moved to frameworks/libs/net.
  * This class cannot go into other shared libraries as it depends on NetworkStack AIDLs.
- * @hide
  */
+@Hide
 public final class KeepalivePacketDataUtil {
     private static final int IPV4_HEADER_LENGTH = 20;
     private static final int IPV6_HEADER_LENGTH = 40;
@@ -101,10 +101,8 @@ public final class KeepalivePacketDataUtil {
             @Nullable KeepalivePacketData data) {
         if (data == null) return null;
 
-        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.R) {
-            Log.wtf(TAG, "parseTcpKeepalivePacketData should not be used after R, use "
-                    + "TcpKeepalivePacketData instead.");
-        }
+        Log.wtf(TAG, "parseTcpKeepalivePacketData should not be used after R, use "
+                + "TcpKeepalivePacketData instead.");
 
         // Reconstruct TcpKeepalivePacketData from the packet contained in KeepalivePacketData
         final ByteBuffer buffer = ByteBuffer.wrap(data.getPacket());

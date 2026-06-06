@@ -157,11 +157,6 @@ public class NetworkStackUtils {
             new String [] {"https://www.google.com/generate_204"};
 
     /**
-     * Minimum module version at which to enable the DHCP Rapid Commit option.
-     */
-    public static final String DHCP_RAPID_COMMIT_VERSION = "dhcp_rapid_commit_version";
-
-    /**
      * Minimum module version at which to enable the IP address conflict detection feature.
      */
     public static final String DHCP_IP_CONFLICT_DETECT_VERSION = "dhcp_ip_conflict_detect_version";
@@ -192,13 +187,6 @@ public class NetworkStackUtils {
     public static final String VALIDATION_METRICS_VERSION = "validation_metrics_version";
 
     /**
-     * Experiment flag to enable "mcast_resolicit" neighbor parameter in IpReachabilityMonitor,
-     * set it to 3 by default.
-     */
-    public static final String IP_REACHABILITY_MCAST_RESOLICIT_VERSION =
-            "ip_reachability_mcast_resolicit_version";
-
-    /**
      * Experiment flag to treat router MAC address changes as a failure only on roam.
      */
     public static final String IP_REACHABILITY_ROUTER_MAC_CHANGE_FAILURE_ONLY_AFTER_ROAM_VERSION =
@@ -216,42 +204,16 @@ public class NetworkStackUtils {
     public static final String APF_POLLING_COUNTERS_VERSION = "apf_polling_counters_version";
 
     /**
-     * Experiment flag to enable the feature of ignoring any individual RA section with lifetime
-     * below accept_ra_min_lft sysctl.
-     */
-    public static final String IPCLIENT_IGNORE_LOW_RA_LIFETIME_VERSION =
-            "ipclient_ignore_low_ra_lifetime_version";
-
-    /**
      * Feature flag to send private DNS resolution queries and probes on a background thread.
      */
     public static final String NETWORKMONITOR_ASYNC_PRIVDNS_RESOLUTION =
             "networkmonitor_async_privdns_resolution";
 
     /**
-     * Experiment flag to populate the IP link address lifetime such as deprecationTime and
-     * expirationtTime.
+     * Feature flag to always use the CAPPORT data when doing fallback to cellular.
      */
-    public static final String IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME_VERSION =
-            "ipclient_populate_link_address_lifetime_version";
-
-    /**
-     * Experiment flag to support parsing PIO P flag(DHCPv6-PD preferred).
-     */
-    public static final String IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION =
-            "ipclient_dhcpv6_pd_preferred_flag_version";
-
-    /**
-     * Experiment flag to support the self-generated IPv6 address registration using DHCPv6.
-     */
-    public static final String IPCLIENT_DHCPV6_ADDR_REGISTER_VERSION =
-            "ipclient_dhcpv6_addr_register_version";
-
-    /**
-     * Experiment flag to replace INetd usage with netlink in IpClient.
-     */
-    public static final String IPCLIENT_REPLACE_NETD_WITH_NETLINK_VERSION =
-            "ipclient_replace_netd_with_netlink_version";
+    public static final String NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK =
+            "networkmonitor_use_capport_data_in_fallback";
 
     /**
      * Experiment flag to enable Discovery of Designated Resolvers (DDR).
@@ -264,36 +226,6 @@ public class NetworkStackUtils {
      */
     public static final String IP_REACHABILITY_IGNORE_NUD_FAILURE_VERSION =
             "ip_reachability_ignore_nud_failure_version";
-
-    /**
-     * Experiment flag to enable the feature of handle IPv4 ping offload in Apf.
-     */
-    public static final String APF_HANDLE_PING4_OFFLOAD_VERSION =
-            "apf_handle_ping_offload_version";
-
-    /**
-     * Experiment flag to enable the feature of handle IPv6 ping offload in Apf.
-     */
-    public static final String APF_HANDLE_PING6_OFFLOAD_VERSION =
-            "apf_handle_ping6_offload_version";
-
-    /**
-     * Experiment flag to enable the feature of handle IGMP offload in Apf.
-     */
-    public static final String APF_HANDLE_IGMP_OFFLOAD_VERSION =
-            "apf_handle_igmp_offload_version";
-
-    /**
-     * Experiment flag to enable the feature of handle MLD offload in Apf.
-     */
-    public static final String APF_HANDLE_MLD_OFFLOAD_VERSION =
-            "apf_handle_mld_offload_version";
-
-    /**
-     * Experiment flag to enable the feature of handle MDNS advertising offload in Apf.
-     */
-    public static final String APF_HANDLE_MDNS_ADVERTISING_OFFLOAD_VERSION =
-            "apf_handle_mdns_advertising_offload_version";
 
     /**** BEGIN Feature Kill Switch Flags ****/
 
@@ -545,19 +477,19 @@ public class NetworkStackUtils {
      *         RAM size (upper 32-bit), or -1 if not supported.
      */
     public static native long getApfCapabilities(@NonNull String ifName)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
 
     /**
      * Install APF program on the specified interface through Non-HAL API.
      */
     public static native void installPacketFilter(@NonNull String ifName, @NonNull byte[] filter)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
 
     /**
      * Read the APF RAM from the specified interface through Non-HAL API.
      */
     public static native boolean readPacketFilterRam(@NonNull String ifName, @NonNull byte[] output)
-            throws ErrnoException;
+            throws ErrnoException, java.io.IOException;
 
     /**
      * Add an entry into the ARP cache.

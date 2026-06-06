@@ -33,6 +33,7 @@ import static android.net.ip.IpClient.IpClientCommands.CMD_ADDRESSES_CLEARED;
 import static android.net.ip.IpClient.IpClientCommands.CMD_ADD_KEEPALIVE_PACKET_FILTER_TO_APF;
 import static android.net.ip.IpClient.IpClientCommands.CMD_COMPLETE_PRECONNECTION;
 import static android.net.ip.IpClient.IpClientCommands.CMD_CONFIRM;
+import static android.net.ip.IpClient.IpClientCommands.CMD_DHCP6_ADDR_REG_START;
 import static android.net.ip.IpClient.IpClientCommands.CMD_DHCP6_PD_REBIND;
 import static android.net.ip.IpClient.IpClientCommands.CMD_DHCP6_PD_START;
 import static android.net.ip.IpClient.IpClientCommands.CMD_DHCP6_PD_STOP;
@@ -62,6 +63,7 @@ import static android.net.ip.IpClientLinkObserver.IpClientNetlinkMonitor;
 import static android.net.ip.IpClientLinkObserver.IpClientNetlinkMonitor.INetlinkMessageProcessor;
 import static android.net.ip.IpReachabilityMonitor.INVALID_REACHABILITY_LOSS_TYPE;
 import static android.net.ip.IpReachabilityMonitor.nudEventTypeToInt;
+import static android.net.ip.IpReachabilityMonitor.nudEventTypeToNetworkEvent;
 import static android.net.util.SocketUtils.makePacketSocketAddress;
 import static android.provider.DeviceConfig.NAMESPACE_CONNECTIVITY;
 import static android.stats.connectivity.NetworkQuirkEvent.QE_DHCP6_HEURISTIC_TRIGGERED;
@@ -82,31 +84,20 @@ import static com.android.net.module.util.NetworkStackConstants.ETHER_BROADCAST;
 import static com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_ALL_ROUTERS_MULTICAST;
 import static com.android.net.module.util.NetworkStackConstants.RFC7421_PREFIX_LENGTH;
 import static com.android.net.module.util.NetworkStackConstants.VENDOR_SPECIFIC_IE_ID;
-import static com.android.networkstack.apishim.ConstantsShim.IFA_F_MANAGETEMPADDR;
-import static com.android.networkstack.apishim.ConstantsShim.IFA_F_NOPREFIXROUTE;
 import static com.android.networkstack.util.NetworkStackUtils.APF_ENABLE;
 import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_ARP_OFFLOAD;
 import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_IGMP_OFFLOAD;
-import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_IGMP_OFFLOAD_VERSION;
-import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_MDNS_ADVERTISING_OFFLOAD_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_MLD_OFFLOAD;
-import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_MLD_OFFLOAD_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_ND_OFFLOAD;
 import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_PING4_OFFLOAD;
-import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_PING4_OFFLOAD_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_PING6_OFFLOAD;
-import static com.android.networkstack.util.NetworkStackUtils.APF_HANDLE_PING6_OFFLOAD_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.APF_POLLING_COUNTERS_VERSION;
-import static com.android.networkstack.util.NetworkStackUtils.IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION;
-import static com.android.networkstack.util.NetworkStackUtils.IPCLIENT_IGNORE_LOW_RA_LIFETIME_VERSION;
-import static com.android.networkstack.util.NetworkStackUtils.IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME_VERSION;
-import static com.android.networkstack.util.NetworkStackUtils.IPCLIENT_REPLACE_NETD_WITH_NETLINK_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.IP_REACHABILITY_IGNORE_NUD_FAILURE_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.createInet6AddressFromEui64;
 import static com.android.networkstack.util.NetworkStackUtils.macAddressToEui64;
 import static com.android.server.util.PermissionUtil.enforceNetworkStackCallingPermission;
 
-import android.annotation.SuppressLint;
+import android.annotation.Hide;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -129,10 +120,12 @@ import android.net.RouteInfo;
 import android.net.TcpKeepalivePacketDataParcelable;
 import android.net.Uri;
 import android.net.apf.ApfCapabilities;
+import android.net.apf.ApfController;
 import android.net.apf.ApfCounterTracker;
 import android.net.apf.ApfFilter;
 import android.net.dhcp.DhcpClient;
 import android.net.dhcp.DhcpPacket;
+import android.net.dhcp6.Dhcp6AddrRegTracker;
 import android.net.dhcp6.Dhcp6Client;
 import android.net.dhcp6.Dhcp6PacketDispatcher;
 import android.net.ipmemorystore.OnNetworkEventCountRetrievedListener;
@@ -151,6 +144,7 @@ import android.os.ConditionVariable;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Message;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceSpecificException;
 import android.os.SystemClock;
@@ -188,15 +182,12 @@ import com.android.net.module.util.InterfaceParams;
 import com.android.net.module.util.LinkPropertiesUtils;
 import com.android.net.module.util.SharedLog;
 import com.android.net.module.util.SocketUtils;
+import com.android.net.module.util.TerribleErrorLog;
 import com.android.net.module.util.arp.ArpPacket;
 import com.android.net.module.util.ip.InterfaceController;
 import com.android.net.module.util.netlink.NetlinkUtils;
 import com.android.net.module.util.structs.IaPrefixOption;
 import com.android.networkstack.R;
-import com.android.networkstack.apishim.NetworkInformationShimImpl;
-import com.android.networkstack.apishim.SocketUtilsShimImpl;
-import com.android.networkstack.apishim.common.NetworkInformationShim;
-import com.android.networkstack.apishim.common.ShimUtils;
 import com.android.networkstack.metrics.IpProvisioningMetrics;
 import com.android.networkstack.metrics.NetworkQuirkMetrics;
 import com.android.networkstack.metrics.NetworkStackStatsLog;
@@ -247,9 +238,8 @@ import java.util.stream.Collectors;
  * IpClient is designed to be instantiated as soon as the interface name is
  * known and can be as long-lived as the class containing it (i.e. declaring
  * it "private final" is okay).
- *
- * @hide
  */
+@Hide
 public class IpClient extends StateMachine {
     private static final String TAG = IpClient.class.getSimpleName();
     private static final boolean DBG = false;
@@ -267,7 +257,6 @@ public class IpClient extends StateMachine {
     // This map holds Apf logs.
     private static final ConcurrentHashMap<String, SharedLog> sApfLogs = new ConcurrentHashMap<>();
     private final NetworkStackIpMemoryStore mIpMemoryStore;
-    private final NetworkInformationShim mShim = NetworkInformationShimImpl.newInstance();
     private final IpProvisioningMetrics mIpProvisioningMetrics = new IpProvisioningMetrics();
     private final NetworkQuirkMetrics mNetworkQuirkMetrics;
 
@@ -334,20 +323,16 @@ public class IpClient extends StateMachine {
         private final SharedLog mLog;
         @NonNull
         private final SharedLog mApfLog;
-        @NonNull
-        private final NetworkInformationShim mShim;
 
         private final boolean mApfDebug;
         private final Random mRandom = new Random();
 
         @VisibleForTesting
         protected IpClientCallbacksWrapper(IIpClientCallbacks callback, @NonNull SharedLog log,
-                @NonNull SharedLog apfLog, @NonNull NetworkInformationShim shim,
-                boolean apfDebug) {
+                @NonNull SharedLog apfLog, boolean apfDebug) {
             mCallback = callback;
             mLog = log;
             mApfLog = apfLog;
-            mShim = shim;
             mApfDebug = apfDebug;
         }
 
@@ -410,7 +395,7 @@ public class IpClient extends StateMachine {
                         NetworkStackStatsLog.CORE_NETWORKING_TERRIBLE_ERROR_OCCURRED__ERROR_TYPE__TYPE_UNKNOWN);
             }
             try {
-                mCallback.onProvisioningSuccess(mShim.makeSensitiveFieldsParcelingCopy(newLp));
+                mCallback.onProvisioningSuccess(new LinkProperties(newLp, true));
             } catch (RemoteException e) {
                 log("Failed to call onProvisioningSuccess", e);
             }
@@ -422,7 +407,7 @@ public class IpClient extends StateMachine {
         public void onProvisioningFailure(LinkProperties newLp) {
             log("onProvisioningFailure({" + newLp + "})");
             try {
-                mCallback.onProvisioningFailure(mShim.makeSensitiveFieldsParcelingCopy(newLp));
+                mCallback.onProvisioningFailure(new LinkProperties(newLp, true));
             } catch (RemoteException e) {
                 log("Failed to call onProvisioningFailure", e);
             }
@@ -434,7 +419,7 @@ public class IpClient extends StateMachine {
         public void onLinkPropertiesChange(LinkProperties newLp) {
             log("onLinkPropertiesChange({" + newLp + "})");
             try {
-                mCallback.onLinkPropertiesChange(mShim.makeSensitiveFieldsParcelingCopy(newLp));
+                mCallback.onLinkPropertiesChange(new LinkProperties(newLp, true));
             } catch (RemoteException e) {
                 log("Failed to call onLinkPropertiesChange", e);
             }
@@ -603,9 +588,8 @@ public class IpClient extends StateMachine {
 
     /**
      * The IpClientCommands constant values.
-     *
-     * @hide
      */
+    @Hide
     public static class IpClientCommands {
         private IpClientCommands() {
         }
@@ -638,6 +622,7 @@ public class IpClient extends StateMachine {
         static final int CMD_DHCP6_PD_START = 24;
         static final int CMD_DHCP6_PD_STOP = 25;
         static final int CMD_DHCP6_PD_REBIND = 26;
+        static final int CMD_DHCP6_ADDR_REG_START = 27;
         // Internal commands to use instead of trying to call transitionTo() inside
         // a given State's enter() method. Calling transitionTo() from enter/exit
         // encounters a Log.wtf() that can cause trouble on eng builds.
@@ -648,9 +633,8 @@ public class IpClient extends StateMachine {
 
     /**
      * The ApfShellCommands constant values.
-     *
-     * @hide
      */
+    @Hide
     public static class ApfShellCommands {
         private ApfShellCommands() {
         }
@@ -663,6 +647,7 @@ public class IpClient extends StateMachine {
         static final String CMD_GET_APF_CAPABILITIES = "capabilities";
         static final String CMD_DUMP_APF_COUNTERS = "dump-counters";
         static final String CMD_GET_APF_CONFIG = "config";
+        static final String CMD_SUPPORT_NON_HAL_API = "support-non-hal-api";
 
         static boolean shouldUpdateDataSnapshot(final String cmd) {
             return cmd.equals(CMD_READ_APF_DATA) || cmd.equals(CMD_DUMP_APF_COUNTERS);
@@ -674,6 +659,9 @@ public class IpClient extends StateMachine {
 
     // IpClient shares a handler with DhcpClient: commands must not overlap
     public static final int DHCPCLIENT_CMD_BASE = 1000;
+
+    public static final int IFA_F_MANAGETEMPADDR = 0x100;
+    public static final int IFA_F_NOPREFIXROUTE = 0x200;
 
     // IpClient shares a handler with Dhcp6Client: commands must not overlap
     public static final int DHCP6CLIENT_CMD_BASE = 2000;
@@ -846,6 +834,7 @@ public class IpClient extends StateMachine {
     @Nullable
     private final DevicePolicyManager mDevicePolicyManager;
     private final Dhcp6PacketDispatcher mDhcp6PacketDispatcher;
+    private final Dhcp6AddrRegTracker mDhcp6AddrRegTracker;
 
     // Ignore any nonzero RA section with lifetime below this value.
     private final int mAcceptRaMinLft;
@@ -859,20 +848,17 @@ public class IpClient extends StateMachine {
     // Experiment flags read from device config.
     private final boolean mIsAcceptRaMinLftEnabled;
     private final boolean mEnableApfPollingCounters;
-    private final boolean mPopulateLinkAddressLifetime;
     private final boolean mEnableApf;
     private final boolean mApfHandleArpOffload;
     private final boolean mApfHandleNdOffload;
     private final boolean mApfHandleMdnsOffload;
+    private final boolean mApfHandleMdnsReplyFilter;
     private final boolean mApfHandleIgmpOffload;
     private final boolean mApfHandleMldOffload;
     private final boolean mApfHandleIpv4PingOffload;
     private final boolean mApfHandleIpv6PingOffload;
     private final boolean mIgnoreNudFailureEnabled;
-    private final boolean mDhcp6PdPreferredFlagEnabled;
-    private final boolean mReplaceNetdWithNetlinkEnabled;
     private final boolean mIsTvDevice;
-    private final boolean mDhcp6AddressRegistrationEnabled;
 
     private InterfaceParams mInterfaceParams;
 
@@ -902,6 +888,7 @@ public class IpClient extends StateMachine {
     private byte[] mApfRam = new byte[0];
     private WakeupMessage mIpv6AutoconfTimeoutAlarm = null;
     private boolean mIgnoreNudFailure;
+
     /**
      * An array of NUD failure event counts retrieved from the memory store  since the timestamps
      * in the past, and is always initialized to null in StoppedState. Currently supported array
@@ -1074,10 +1061,9 @@ public class IpClient extends StateMachine {
          * Create an IpClientNetlinkMonitor instance.
          */
         public IpClientNetlinkMonitor makeIpClientNetlinkMonitor(Handler h, SharedLog log,
-                String tag, int sockRcvbufSize, boolean isDhcp6PdPreferredFlagEnabled,
+                String tag, int sockRcvbufSize, IpClientLinkObserver.Configuration config,
                 INetlinkMessageProcessor p) {
-            return new IpClientNetlinkMonitor(h, log, tag, sockRcvbufSize,
-                    isDhcp6PdPreferredFlagEnabled, p);
+            return new IpClientNetlinkMonitor(h, log, tag, sockRcvbufSize, config, p);
         }
 
         /**
@@ -1085,49 +1071,29 @@ public class IpClient extends StateMachine {
          */
         @Nullable
         public ApfCapabilities getApfCapabilities(String ifName, SharedLog log) {
-            try {
-                final long caps = NetworkStackUtils.getApfCapabilities(ifName);
-                if (caps < 0) return null;
-                // The lower 32 bits is the APF version, the upper 32 bit is the RAM size.
-                final int version = (int) caps;
-                final int size = (int) (caps >> 32);
-                return new ApfCapabilities(version, size, ARPHRD_ETHER);
-            } catch (ErrnoException e) {
-                log.e("[Non-HAL API] Cannot get APF capabilities: ", e);
-                return null;
-            }
+            return ApfController.getApfCapabilities(ifName, log);
         }
 
         /**
          * Install a packet filter on the specified interface through Non-HAL API.
          */
         public boolean installPacketFilter(String ifName, byte[] filter, SharedLog log) {
-            try {
-                NetworkStackUtils.installPacketFilter(ifName, filter);
-                return true;
-            } catch (ErrnoException e) {
-                log.e("[Non-HAL API] Failed to install packet filter", e);
-                return false;
-            }
+            return ApfController.installPacketFilter(ifName, filter, log);
         }
 
         /**
          * Read the packet filter RAM from the specified interface through Non-HAL API.
          */
         public boolean readPacketFilterRam(String ifName, byte[] output, SharedLog log) {
-            try {
-                return NetworkStackUtils.readPacketFilterRam(ifName, output);
-            } catch (ErrnoException e) {
-                log.e("[Non-HAL API] Failed to read packet filter RAM", e);
-                return false;
-            }
+            return ApfController.readPacketFilterRam(ifName, output, log);
         }
 
         /**
-         * Read the mainline beta flag `dhcpv6_address_registration`.
+         * Get a Dhcp6AddrRegTracker instance.
          */
-        public boolean isDhcp6AddressRegistrationEnabled() {
-            return com.android.networkstack.mainline.beta.Flags.dhcpv6AddressRegistration();
+        public Dhcp6AddrRegTracker makeDhcp6AddrRegTracker(Context context, Handler handler,
+                String ifName, Dhcp6PacketDispatcher dispatcher) {
+            return new Dhcp6AddrRegTracker(context, handler, ifName, dispatcher);
         }
     }
 
@@ -1163,7 +1129,7 @@ public class IpClient extends StateMachine {
         mApfLog = sApfLogs.get(mInterfaceName);
         mApfDebug = Log.isLoggable(ApfFilter.class.getSimpleName(), Log.DEBUG);
         mMsgStateLogger = new MessageHandlingLogger();
-        mCallback = new IpClientCallbacksWrapper(callback, mLog, mApfLog, mShim, mApfDebug);
+        mCallback = new IpClientCallbacksWrapper(callback, mLog, mApfLog, mApfDebug);
         mIpClientApfController = new ApfFilter.IApfController() {
             @Override
             public boolean installPacketFilter(byte[] filter, String filterConfig) {
@@ -1202,20 +1168,9 @@ public class IpClient extends StateMachine {
         mNetd = deps.getNetd(mContext);
         mInterfaceCtrl = new InterfaceController(mInterfaceName, mNetd, mLog);
 
-        // The DHCPv6 address registration feature requires control message APIs and their
-        // corresponding cmsg structures, such as Os.recvmsg and StructMsghdr. These are only
-        // available on Android S (SDK Level 31) and later. Therefore, a beta flag for this
-        // feature is also used to determine if this new control message syscalls should be
-        // activated.
-        //
-        // Meanwhile Dhcp6Client now uses the PacketDispatcher class as well. This change won't
-        // affect any behavior until the address registration feature is enabled. When that happens,
-        // Dhcp6Client will use control message syscalls to receive DHCPv6 messages with ancillary
-        // data, making the code safer to roll out along with mainline beta program.
-        mDhcp6AddressRegistrationEnabled =
-                mDependencies.isDhcp6AddressRegistrationEnabled() && SdkLevel.isAtLeastS();
-        mDhcp6PacketDispatcher = new Dhcp6PacketDispatcher(getHandler(), ifName,
-                mDhcp6AddressRegistrationEnabled /* useControlMessageApi */);
+        mDhcp6PacketDispatcher = new Dhcp6PacketDispatcher(getHandler(), ifName);
+        mDhcp6AddrRegTracker = mDependencies.makeDhcp6AddrRegTracker(
+                mContext, getHandler(), mInterfaceName, mDhcp6PacketDispatcher);
 
         mAcceptRaMinLft = mDependencies.getDeviceConfigPropertyInt(CONFIG_ACCEPT_RA_MIN_LFT,
                 DEFAULT_ACCEPT_RA_MIN_LFT);
@@ -1225,8 +1180,8 @@ public class IpClient extends StateMachine {
         mEnableApfPollingCounters = mDependencies.isFeatureEnabled(context,
                 APF_POLLING_COUNTERS_VERSION);
         mIsAcceptRaMinLftEnabled =
-                SdkLevel.isAtLeastV() || mDependencies.isFeatureEnabled(context,
-                        IPCLIENT_IGNORE_LOW_RA_LIFETIME_VERSION);
+                SdkLevel.isAtLeastV()
+                        || com.android.networkstack.flags.Flags.ipclientIgnoreLowRaLifetime();
         mEnableApf = mDependencies.isFeatureNotChickenedOut(mContext, APF_ENABLE);
         mApfHandleArpOffload = mDependencies.isFeatureNotChickenedOut(
                 mContext, APF_HANDLE_ARP_OFFLOAD);
@@ -1235,30 +1190,23 @@ public class IpClient extends StateMachine {
         // TODO: turn on APF mDNS offload on handhelds.
         mIsTvDevice = context.getPackageManager().hasSystemFeature(FEATURE_LEANBACK);
         mApfHandleMdnsOffload =
-                SdkLevel.isAtLeastB() && (mIsTvDevice || mDependencies.isFeatureEnabled(context,
-                        APF_HANDLE_MDNS_ADVERTISING_OFFLOAD_VERSION));
+                SdkLevel.isAtLeastB() && (mIsTvDevice
+                        || com.android.networkstack.flags.Flags.apfHandleMdnsAdvertisingOffload());
+        mApfHandleMdnsReplyFilter =
+                SdkLevel.isAtLeastB()
+                    && com.android.networkstack.flags.Flags.apfHandleMdnsReplyFilter();
         mApfHandleIgmpOffload =
                 mDependencies.isFeatureNotChickenedOut(mContext, APF_HANDLE_IGMP_OFFLOAD)
-                    && (SdkLevel.isAtLeastB()
-                        || mDependencies.isFeatureEnabled(context, APF_HANDLE_IGMP_OFFLOAD_VERSION)
-                    );
+                    && SdkLevel.isAtLeastB();
         mApfHandleMldOffload =
                 mDependencies.isFeatureNotChickenedOut(mContext, APF_HANDLE_MLD_OFFLOAD)
-                    && (SdkLevel.isAtLeastB()
-                        || mDependencies.isFeatureEnabled(context, APF_HANDLE_MLD_OFFLOAD_VERSION)
-                    );
+                    && SdkLevel.isAtLeastB();
         mApfHandleIpv4PingOffload =
                 mDependencies.isFeatureNotChickenedOut(mContext, APF_HANDLE_PING4_OFFLOAD)
-                    && (SdkLevel.isAtLeastB()
-                        || mDependencies.isFeatureEnabled(context, APF_HANDLE_PING4_OFFLOAD_VERSION)
-                    );
+                    && SdkLevel.isAtLeastB();
         mApfHandleIpv6PingOffload =
                 mDependencies.isFeatureNotChickenedOut(mContext, APF_HANDLE_PING6_OFFLOAD)
-                    && (SdkLevel.isAtLeastB()
-                        || mDependencies.isFeatureEnabled(context, APF_HANDLE_PING6_OFFLOAD_VERSION)
-                );
-        mPopulateLinkAddressLifetime = mDependencies.isFeatureEnabled(context,
-                IPCLIENT_POPULATE_LINK_ADDRESS_LIFETIME_VERSION);
+                    && SdkLevel.isAtLeastB();
         mIgnoreNudFailureEnabled = mDependencies.isFeatureEnabled(mContext,
                 IP_REACHABILITY_IGNORE_NUD_FAILURE_VERSION);
         mNudFailureCountDailyThreshold = mDependencies.getDeviceConfigPropertyInt(
@@ -1267,12 +1215,8 @@ public class IpClient extends StateMachine {
         mNudFailureCountWeeklyThreshold = mDependencies.getDeviceConfigPropertyInt(
                 CONFIG_NUD_FAILURE_COUNT_WEEKLY_THRESHOLD,
                 DEFAULT_NUD_FAILURE_COUNT_WEEKLY_THRESHOLD);
-        mDhcp6PdPreferredFlagEnabled = mDependencies.isFeatureNotChickenedOut(mContext,
-                    IPCLIENT_DHCPV6_PD_PREFERRED_FLAG_VERSION);
-        mReplaceNetdWithNetlinkEnabled = mDependencies.isFeatureEnabled(mContext,
-                IPCLIENT_REPLACE_NETD_WITH_NETLINK_VERSION);
         IpClientLinkObserver.Configuration config = new IpClientLinkObserver.Configuration(
-                mAcceptRaMinLft, mPopulateLinkAddressLifetime, mDhcp6PdPreferredFlagEnabled);
+                mAcceptRaMinLft);
 
         mLinkObserver = new IpClientLinkObserver(
                 mContext, getHandler(),
@@ -1333,6 +1277,11 @@ public class IpClient extends StateMachine {
                     @Override
                     public void rebindDhcp6() {
                         sendMessage(CMD_DHCP6_PD_REBIND);
+                    }
+
+                    @Override
+                    public void startDhcp6AddrReg() {
+                        sendMessage(CMD_DHCP6_ADDR_REG_START);
                     }
                 },
                 config, mLog, mDependencies
@@ -1487,22 +1436,11 @@ public class IpClient extends StateMachine {
 
     @VisibleForTesting
     static MacAddress getInitialBssid(final Layer2Information layer2Info,
-            final ScanResultInfo scanResultInfo, boolean isAtLeastS) {
+            final ScanResultInfo scanResultInfo) {
         MacAddress bssid = null;
         // http://b/185202634
         // ScanResultInfo is not populated in some situations.
-        // On S and above, prefer getting the BSSID from the Layer2Info.
-        // On R and below, get the BSSID from the ScanResultInfo and fall back to
-        // getting it from the Layer2Info. This ensures no regressions if any R
-        // devices pass in a null or meaningless BSSID in the Layer2Info.
-        if (!isAtLeastS && scanResultInfo != null) {
-            try {
-                bssid = MacAddress.fromString(scanResultInfo.getBssid());
-            } catch (IllegalArgumentException e) {
-                Log.wtf(TAG, "Invalid BSSID: " + scanResultInfo.getBssid()
-                        + " in provisioning configuration", e);
-            }
-        }
+        // S+ prefers getting the BSSID from the Layer2Info.
         if (bssid == null && layer2Info != null) {
             bssid = layer2Info.mBssid;
         }
@@ -1772,6 +1710,11 @@ public class IpClient extends StateMachine {
                 if (mApfFilter == null) {
                     // IpClient has either stopped or the interface does not support APF.
                     throw new IllegalStateException("No active APF filter.");
+                }
+                if (ApfShellCommands.CMD_SUPPORT_NON_HAL_API.equals(cmd)) {
+                    result.complete(mDependencies.getApfCapabilities(mInterfaceName, mLog) != null
+                            ? "true" : "false");
+                    return;
                 }
                 switch (cmd) {
                     case ApfShellCommands.CMD_GET_APF_FILTER_STATUS:
@@ -2178,7 +2121,7 @@ public class IpClient extends StateMachine {
             newLp.addRoute(route);
         }
         addAllReachableDnsServers(newLp, netlinkLinkProperties.getDnsServers());
-        mShim.setNat64Prefix(newLp, mShim.getNat64Prefix(netlinkLinkProperties));
+        newLp.setNat64Prefix(netlinkLinkProperties.getNat64Prefix());
 
         // Check if any link address update from netlink.
         final CompareResult<LinkAddress> results =
@@ -2228,15 +2171,14 @@ public class IpClient extends StateMachine {
             }
 
             if (mDhcpResults.serverAddress != null) {
-                mShim.setDhcpServerAddress(newLp, mDhcpResults.serverAddress);
+                newLp.setDhcpServerAddress(mDhcpResults.serverAddress);
             }
 
             final String capportUrl = mDhcpResults.captivePortalApiUrl;
             // Uri.parse does no syntax check; do a simple check to eliminate garbage.
             // If the URL is still incorrect data fetching will fail later, which is fine.
             if (isParseableUrl(capportUrl)) {
-                NetworkInformationShimImpl.newInstance()
-                        .setCaptivePortalApiUrl(newLp, Uri.parse(capportUrl));
+                newLp.setCaptivePortalApiUrl(Uri.parse(capportUrl));
             }
             // TODO: also look at the IPv6 RA (netlink) for captive portal URL
         }
@@ -2336,7 +2278,7 @@ public class IpClient extends StateMachine {
         final ByteBuffer packet = NeighborAdvertisement.build(mInterfaceParams.macAddr, dstMac,
                 srcIp, dstIp, flags, targetIp);
         final SocketAddress sockAddress =
-                SocketUtilsShimImpl.newInstance().makePacketSocketAddress(ETH_P_IPV6,
+                makePacketSocketAddress(ETH_P_IPV6,
                         mInterfaceParams.index, dstMac.toByteArray());
 
         transmitPacket(packet, sockAddress, "Failed to send Gratuitous Neighbor Advertisement");
@@ -2360,7 +2302,7 @@ public class IpClient extends StateMachine {
         final ByteBuffer packet = NeighborSolicitation.build(mInterfaceParams.macAddr, dstMac,
                 srcIp, dstIp, targetIp);
         final SocketAddress sockAddress =
-                SocketUtilsShimImpl.newInstance().makePacketSocketAddress(ETH_P_IPV6,
+                makePacketSocketAddress(ETH_P_IPV6,
                         mInterfaceParams.index, dstMac.toByteArray());
 
         if (DBG) {
@@ -2434,6 +2376,18 @@ public class IpClient extends StateMachine {
         return null;
     }
 
+    private void clearDhcpClientMessages() {
+        for (int what : DhcpClient.getMessagesToIpClient()) {
+            removeMessages(what);
+        }
+    }
+
+    private void clearDhcp6ClientMessages() {
+        for (int what : Dhcp6Client.getMessagesToIpClient()) {
+            removeMessages(what);
+        }
+    }
+
     private void maybeSendMulticastNSes(final LinkProperties lp) {
         if (!(lp.hasGlobalIpv6Address() && lp.hasIpv6DefaultRoute())) return;
 
@@ -2484,6 +2438,10 @@ public class IpClient extends StateMachine {
         if (mApfFilter != null) {
             mApfFilter.setLinkProperties(newLp);
         }
+
+        // Notify the Dhcp6AddrRegTracker the latest LinkProperties. Objects.equals doesn't compare
+        // the LinkAddress lifetime.
+        mDhcp6AddrRegTracker.setLinkProperties(newLp);
 
         if (Objects.equals(newLp, mLinkProperties)) {
             return true;
@@ -2669,7 +2627,6 @@ public class IpClient extends StateMachine {
         mCallback.onProvisioningFailure(mLinkProperties);
     }
 
-    @SuppressLint("NewApi") // TODO: b/193460475 remove once fixed
     private boolean startIPv4() {
         // If we have a StaticIpConfiguration attempt to apply it and
         // handle the result accordingly.
@@ -2707,8 +2664,7 @@ public class IpClient extends StateMachine {
                 setIpv6Sysctl(DAD_TRANSMITS, 0 /* dad_transmits */);
             }
         }
-        if (mDhcp6PdPreferredFlagEnabled
-                && mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
+        if (mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
             // If "accept_ra" sysctl is 0 (e.g. in IPv6 link-local provisioning mode),
             // kernel only processes the SLLA option (see ndisc_router_discovery in ndisc.c
             // for details), but not PIO. So always enable the "ra_honor_pio_flag" sysctl
@@ -2761,12 +2717,16 @@ public class IpClient extends StateMachine {
                 >= mNudFailureCountDailyThreshold;
     }
 
+    private static boolean shouldSuppressNudFailure(int event) {
+        return event == NETWORK_EVENT_NUD_FAILURE_ORGANIC;
+    }
+
     private void maybeStoreNudFailureToDatabase(final NudEventType type) {
         if (!mIgnoreNudFailureEnabled) return;
-        final int event = IpReachabilityMonitor.nudEventTypeToNetworkEvent(type);
+        final int event = nudEventTypeToNetworkEvent(type);
         // So far only NUD failure events due to organic kernel check are stored, which can be
         // expanded to other causes later if necessary.
-        if (event != NETWORK_EVENT_NUD_FAILURE_ORGANIC) return;
+        if (!shouldSuppressNudFailure(event)) return;
         if (shouldStopWritingNudFailureEventToDatabase()) return;
 
         final long now = System.currentTimeMillis();
@@ -2797,8 +2757,9 @@ public class IpClient extends StateMachine {
                         @Override
                         public void notifyLost(String logMsg, NudEventType type) {
                             maybeStoreNudFailureToDatabase(type);
-                            // TODO: only ignore the organic NUD failures.
-                            if (mIgnoreNudFailure) {
+                            // Ignore only organic NUD failures if too many on a broken network.
+                            final int event = nudEventTypeToNetworkEvent(type);
+                            if (mIgnoreNudFailure && shouldSuppressNudFailure(event)) {
                                 mIpProvisioningMetrics.incrementIgnoredNudFailureCount();
                                 return;
                             }
@@ -2848,8 +2809,7 @@ public class IpClient extends StateMachine {
                 && mDependencies.hasIpv6Sysctl(mInterfaceName, ACCEPT_RA_MIN_LFT)) {
             setIpv6Sysctl(ACCEPT_RA_MIN_LFT, 0 /* sysctl default */);
         }
-        if (mDhcp6PdPreferredFlagEnabled
-                && mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
+        if (mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
             setIpv6Sysctl(RA_HONOR_PIO_PFLAG, 0 /* sysctl default */);
         }
     }
@@ -2876,19 +2836,10 @@ public class IpClient extends StateMachine {
 
         if (params.defaultMtu == mInterfaceParams.defaultMtu) return;
 
-        if (mReplaceNetdWithNetlinkEnabled) {
-            if (!NetlinkUtils.setInterfaceMtu(mInterfaceParams.index,
-                    mInterfaceParams.defaultMtu)) {
-                logError("Couldn't reset MTU on " + mInterfaceName + " from "
-                        + params.defaultMtu + " to " + mInterfaceParams.defaultMtu);
-            }
-        } else {
-            try {
-                mNetd.interfaceSetMtu(mInterfaceName, mInterfaceParams.defaultMtu);
-            } catch (RemoteException | ServiceSpecificException e) {
-                logError("Couldn't reset MTU on " + mInterfaceName + " from "
-                        + params.defaultMtu + " to " + mInterfaceParams.defaultMtu, e);
-            }
+        if (!NetlinkUtils.setInterfaceMtu(mInterfaceParams.index,
+                mInterfaceParams.defaultMtu)) {
+            logError("Couldn't reset MTU on " + mInterfaceName + " from "
+                    + params.defaultMtu + " to " + mInterfaceParams.defaultMtu);
         }
     }
 
@@ -2908,11 +2859,7 @@ public class IpClient extends StateMachine {
         if (info.bssid == null || mCurrentBssid == null) {
             final String msg = "bssid in the parcelable: " + info.bssid + " or "
                     + "current tracked bssid: " + mCurrentBssid + " is null";
-            if (ShimUtils.isAtLeastS()) {
-                Log.wtf(mTag, msg);
-            } else {
-                Log.w(mTag, msg);
-            }
+            Log.wtf(mTag, msg);
             return;
         }
 
@@ -2968,15 +2915,8 @@ public class IpClient extends StateMachine {
         // RAM. If the RAM size is too small, we should reserve that region for program use.
         if (apfCaps.apfVersionSupported >= 3 && apfCaps.maximumApfProgramSize < 1024) {
             apfConfig.apfVersionSupported = 2;
-        } else if (SdkLevel.isAtLeastS()) {
-            apfConfig.apfVersionSupported = apfCaps.apfVersionSupported;
         } else {
-            // In Android R, ApfCapabilities#hasDataAccess() can be modified by OEMs. The
-            // ApfFilter logic uses ApfCapabilities.apfVersionSupported to determine whether
-            // data region access is supported. Therefore, we need to recalculate
-            // ApfCapabilities.apfVersionSupported based on the return value of
-            // ApfCapabilities#hasDataAccess().
-            apfConfig.apfVersionSupported = apfCaps.hasDataAccess() ? 3 : 2;
+            apfConfig.apfVersionSupported = apfCaps.apfVersionSupported;
         }
         apfConfig.apfRamSize = apfCaps.maximumApfProgramSize;
         if (!SdkLevel.isAtLeastV() && apfConfig.apfVersionSupported <= 4) {
@@ -2985,14 +2925,9 @@ public class IpClient extends StateMachine {
         apfConfig.multicastFilter = mMulticastFiltering;
         // Get the Configuration for ApfFilter from Context
         // Resource settings were moved from ApfCapabilities APIs to NetworkStack resources in S
-        if (ShimUtils.isAtLeastS()) {
-            final Resources res = mContext.getResources();
-            apfConfig.ieee802_3Filter = res.getBoolean(R.bool.config_apfDrop802_3Frames);
-            apfConfig.ethTypeBlackList = res.getIntArray(R.array.config_apfEthTypeDenyList);
-        } else {
-            apfConfig.ieee802_3Filter = ApfCapabilities.getApfDrop8023Frames();
-            apfConfig.ethTypeBlackList = ApfCapabilities.getApfEtherTypeBlackList();
-        }
+        final Resources res = mContext.getResources();
+        apfConfig.ieee802_3Filter = res.getBoolean(R.bool.config_apfDrop802_3Frames);
+        apfConfig.ethTypeBlackList = res.getIntArray(R.array.config_apfEthTypeDenyList);
 
         // The RDNSS option is not processed by the kernel, so lifetime filtering
         // can occur independent of kernel support for accept_ra_min_lft.
@@ -3011,6 +2946,7 @@ public class IpClient extends StateMachine {
         apfConfig.handleArpOffload = mApfHandleArpOffload;
         apfConfig.handleNdOffload = mApfHandleNdOffload;
         apfConfig.handleMdnsOffload = mApfHandleMdnsOffload;
+        apfConfig.handleMdnsReplyFilter = mApfHandleMdnsReplyFilter;
         // In Android 16 for Android TV, the mDNS offload fail-open mechanism is not functional
         // due to the need to coexist with Wake on LAN filters. Specifically, during CPU
         // suspend, APF is used for offload, and the Wake on LAN filter exclusively decides if a
@@ -3020,13 +2956,16 @@ public class IpClient extends StateMachine {
         // manage RAM usage, we skip offloading records without proper priority settings.
         apfConfig.skipMdnsRecordWithoutPriority = mIsTvDevice;
         apfConfig.handleIgmpOffload = mApfHandleIgmpOffload;
-        // TODO: Turn on MLD offload on devices with 2048 ~ 2999 bytes of APF RAM.
+        // If APF RAM size is less than 3000 bytes, then there might not be enough RAM for
+        // enabling MLD offload.
         apfConfig.handleMldOffload = mApfHandleMldOffload && apfConfig.apfRamSize >= 3000;
         apfConfig.handleIpv4PingOffload = mApfHandleIpv4PingOffload;
-        // TODO: Turn on Ping6 offload on devices with 2048 ~ 2999 bytes of APF RAM.
+        // If APF RAM size is less than 3000 bytes, then there might not be enough RAM for
+        // enabling Ping6 offload.
         apfConfig.handleIpv6PingOffload = mApfHandleIpv6PingOffload && apfConfig.apfRamSize >= 3000;
         apfConfig.minMetricsSessionDurationMs = mApfCounterPollingIntervalMs;
         apfConfig.hasClatInterface = mHasSeenClatInterface;
+        apfConfig.acceptMagicPackets = mIsTvDevice;
         // Report APF version and RAM size upon creation. only reporting the metrics when
         // IpClient stops is problematic for devices like TVs that remain connected to Wi-Fi all
         // days.
@@ -3059,8 +2998,7 @@ public class IpClient extends StateMachine {
     }
 
     private void handleProvisioningConfiguration(@NonNull final ProvisioningConfiguration config) {
-        mCurrentBssid = getInitialBssid(config.mLayer2Info, config.mScanResultInfo,
-                ShimUtils.isAtLeastS());
+        mCurrentBssid = getInitialBssid(config.mLayer2Info, config.mScanResultInfo);
         mCurrentApfCapabilities = config.mApfCapabilities;
         mCreatorUid = config.mCreatorUid;
         if (config.mLayer2Info != null) {
@@ -3185,6 +3123,7 @@ public class IpClient extends StateMachine {
 
                 case DhcpClient.CMD_ON_QUIT:
                     mDhcpClient = null;
+                    clearDhcpClientMessages();
                     // DhcpClient always starts no matter of target network type, however, we have
                     // to make sure both of DHCPv4 and DHCPv6 client have quit from state machine
                     // before transition to StoppedState, otherwise, we may miss CMD_ON_QUIT cmd
@@ -3196,6 +3135,7 @@ public class IpClient extends StateMachine {
 
                 case Dhcp6Client.CMD_ON_QUIT:
                     mDhcp6Client = null;
+                    clearDhcp6ClientMessages();
                     if (mDhcpClient == null) {
                         transitionTo(mStoppedState);
                     }
@@ -3258,7 +3198,7 @@ public class IpClient extends StateMachine {
         }
         mDhcpClient.sendMessage(DhcpClient.CMD_START_DHCP, new DhcpClient.Configuration(mL2Key,
                 isUsingPreconnection(), options, isManagedWifiProfile,
-                mConfiguration.mHostnameSetting, mPopulateLinkAddressLifetime));
+                mConfiguration.mHostnameSetting));
     }
 
     private boolean hasPermission(String permissionName) {
@@ -3358,6 +3298,11 @@ public class IpClient extends StateMachine {
             if (readyToProceed()) {
                 deferMessage(obtainMessage(CMD_ADDRESSES_CLEARED));
             } else {
+                TerribleErrorLog.logTerribleError(
+                        NetworkStackStatsLog::write,
+                        "There should not be any IP address left in LinkProperties now",
+                        NetworkStackStatsLog.CORE_NETWORKING_TERRIBLE_ERROR_OCCURRED,
+                        NetworkStackStatsLog.CORE_NETWORKING_TERRIBLE_ERROR_OCCURRED__ERROR_TYPE__TYPE_IP_ADDRESS_LEFT_IN_LINKPROPERTIES);
                 // Clear all IPv4 and IPv6 before proceeding to RunningState.
                 // Clean up any leftover state from an abnormal exit from
                 // tethering or during an IpClient restart.
@@ -3461,7 +3406,7 @@ public class IpClient extends StateMachine {
                 mProvisioningTimeoutAlarm.schedule(alarmTime);
             }
 
-            // There is no need to temporarlily lower the DTIM multiplier in IPv6 link-local
+            // There is no need to temporarily lower the DTIM multiplier in IPv6 link-local
             // only mode or when IPv6 is disabled.
             if (mConfiguration.mIPv6ProvisioningMode == PROV_IPV6_SLAAC) {
                 // Send a delay message to wait for IP provisioning to complete eventually and
@@ -3684,6 +3629,7 @@ public class IpClient extends StateMachine {
                 mApfFilter = null;
             }
 
+            mDhcp6AddrRegTracker.reset();
             mDhcp6PacketDispatcher.stop();
             resetLinkProperties();
 
@@ -3966,22 +3912,18 @@ public class IpClient extends StateMachine {
                 case DhcpClient.CMD_CONFIGURE_LINKADDRESS: {
                     final LinkAddress ipAddress = (LinkAddress) msg.obj;
                     final boolean success;
-                    if (mPopulateLinkAddressLifetime) {
-                        // For IPv4 link addresses, there is no concept of preferred/valid
-                        // lifetimes. Populate the ifa_cacheinfo attribute in the netlink
-                        // message with the DHCP lease duration, which is used by the kernel
-                        // to maintain the validity of the IP addresses.
-                        final int leaseDuration = msg.arg1;
-                        success = NetlinkUtils.sendRtmNewAddressRequest(mInterfaceParams.index,
-                                ipAddress.getAddress(),
-                                (short) ipAddress.getPrefixLength(),
-                                0 /* flags */,
-                                (byte) RT_SCOPE_UNIVERSE /* scope */,
-                                leaseDuration /* preferred */,
-                                leaseDuration /* valid */);
-                    } else {
-                        success = mInterfaceCtrl.setIPv4Address(ipAddress);
-                    }
+                    // For IPv4 link addresses, there is no concept of preferred/valid
+                    // lifetimes. Populate the ifa_cacheinfo attribute in the netlink
+                    // message with the DHCP lease duration, which is used by the kernel
+                    // to maintain the validity of the IP addresses.
+                    final int leaseDuration = msg.arg1;
+                    success = NetlinkUtils.sendRtmNewAddressRequest(mInterfaceParams.index,
+                            ipAddress.getAddress(),
+                            (short) ipAddress.getPrefixLength(),
+                            0 /* flags */,
+                            (byte) RT_SCOPE_UNIVERSE /* scope */,
+                            leaseDuration /* preferred */,
+                            leaseDuration /* valid */);
                     if (success) {
                         // Although it's impossible to happen that DHCP client becomes null in
                         // RunningState and then NPE is thrown when it attempts to send a message
@@ -4065,6 +4007,10 @@ public class IpClient extends StateMachine {
                     mDhcp6Client.sendMessage(Dhcp6Client.CMD_REBIND_DHCP6);
                     break;
 
+                case CMD_DHCP6_ADDR_REG_START:
+                    mDhcp6AddrRegTracker.start(mInterfaceParams, mLinkProperties);
+                    break;
+
                 case Dhcp6Client.CMD_DHCP6_RESULT:
                     switch(msg.arg1) {
                         case Dhcp6Client.DHCP6_PD_SUCCESS:
@@ -4087,12 +4033,24 @@ public class IpClient extends StateMachine {
                 case DhcpClient.CMD_ON_QUIT:
                     // DHCPv4 quit early for some reason.
                     logError("Unexpected CMD_ON_QUIT from DHCPv4.");
+                    NetworkStackStatsLog.write_non_chained(
+                            NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED,
+                            Process.myUid(),
+                            null,
+                            NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_DHCP_CLIENT_EARLY_QUIT,
+                            1);
                     mDhcpClient = null;
                     break;
 
                 case Dhcp6Client.CMD_ON_QUIT:
                     // DHCPv6 quit early for some reason.
                     logError("Unexpected CMD_ON_QUIT from DHCPv6.");
+                    NetworkStackStatsLog.write_non_chained(
+                            NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED,
+                            Process.myUid(),
+                            null,
+                            NetworkStackStatsLog.CORE_NETWORKING_CRITICAL_COUNTS_EVENT_OCCURRED__EVENT_TYPE__CRITICAL_COUNTS_EVENT_TYPE_DHCP6_CLIENT_EARLY_QUIT,
+                            1);
                     mDhcp6Client = null;
                     break;
 
@@ -4113,7 +4071,7 @@ public class IpClient extends StateMachine {
 
                 case CMD_UPDATE_APF_DATA_SNAPSHOT:
                     if (mApfFilter != null) {
-                        // We prevents calls to readPacketFilterRam() when  mApfFilter is null.
+                        // We prevents calls to readPacketFilterRam() when mApfFilter is null.
                         // This is correct because any data read would be discarded when
                         // processing the EVENT_READ_PACKET_FILTER_COMPLETE event if no
                         // ApfFilter exists.

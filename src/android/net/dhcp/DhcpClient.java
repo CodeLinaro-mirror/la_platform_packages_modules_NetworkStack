@@ -56,9 +56,9 @@ import static com.android.net.module.util.NetworkStackConstants.IPV4_CONFLICT_AN
 import static com.android.net.module.util.NetworkStackConstants.IPV4_CONFLICT_PROBE_NUM;
 import static com.android.net.module.util.SocketUtils.closeSocketQuietly;
 import static com.android.networkstack.util.NetworkStackUtils.DHCP_IP_CONFLICT_DETECT_VERSION;
-import static com.android.networkstack.util.NetworkStackUtils.DHCP_RAPID_COMMIT_VERSION;
 import static com.android.networkstack.util.NetworkStackUtils.DHCP_SLOW_RETRANSMISSION_VERSION;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.net.DhcpResults;
 import android.net.InetAddresses;
@@ -86,6 +86,7 @@ import android.provider.Settings;
 import android.stats.connectivity.DhcpFeature;
 import android.system.ErrnoException;
 import android.system.Os;
+import android.system.OsConstants;
 import android.text.TextUtils;
 import android.util.EventLog;
 import android.util.Log;
@@ -103,10 +104,10 @@ import com.android.internal.util.WakeupMessage;
 import com.android.net.module.util.DeviceConfigUtils;
 import com.android.net.module.util.InterfaceParams;
 import com.android.net.module.util.NetworkStackConstants;
+import com.android.net.module.util.OsNoThrowCompat;
 import com.android.net.module.util.PacketReader;
 import com.android.net.module.util.arp.ArpPacket;
 import com.android.networkstack.R;
-import com.android.networkstack.apishim.SocketUtilsShimImpl;
 import com.android.networkstack.metrics.IpProvisioningMetrics;
 import com.android.networkstack.util.NetworkStackUtils;
 
@@ -141,9 +142,8 @@ import java.util.Random;
  * - Does not support BOOTP servers. DHCP has been around since 1993, should be everywhere now.
  * - Requests the "broadcast" option, but does nothing with it.
  * - Rejects invalid subnet masks such as 255.255.255.1 (current code treats that as 255.255.255.0).
- *
- * @hide
  */
+@Hide
 public class DhcpClient extends StateMachine {
 
     private static final String TAG = "DhcpClient";
@@ -248,6 +248,42 @@ public class DhcpClient extends StateMachine {
 
     // Command to rebind the leased IPv4 address on L2 roaming happened.
     public static final int CMD_REFRESH_LINKADDRESS         = PUBLIC_BASE + 12;
+
+    private static final int[] ALLOWED_MESSAGES_TO_CONTROLLER = new int[] {
+            CMD_PRE_DHCP_ACTION,
+            CMD_POST_DHCP_ACTION,
+            CMD_CONFIGURE_LINKADDRESS,
+            CMD_CLEAR_LINKADDRESS,
+            CMD_ON_QUIT,
+            CMD_START_PRECONNECTION,
+    };
+
+    /**
+     * Get the list of messages that DhcpClient can send to IpClient.
+     */
+    public static int[] getMessagesToIpClient() {
+        return ALLOWED_MESSAGES_TO_CONTROLLER;
+    }
+
+    private static boolean isMessageToIpClient(int what) {
+        for (int i = 0; i < ALLOWED_MESSAGES_TO_CONTROLLER.length; i++) {
+            if (what == ALLOWED_MESSAGES_TO_CONTROLLER[i]) return true;
+        }
+        return false;
+    }
+
+    private void sendMessageToController(int what) {
+        sendMessageToController(what, 0, 0, null);
+    }
+
+
+    private void sendMessageToController(int what, int arg1, int arg2, Object obj) {
+        if (!isMessageToIpClient(what)) {
+            throw new IllegalArgumentException("Message " + what
+                    + " is not in getMessagesToIpClient list");
+        }
+        mController.sendMessage(what, arg1, arg2, obj);
+    }
 
     /* Message.arg1 arguments to CMD_POST_DHCP_ACTION notification */
     public static final int DHCP_SUCCESS = 1;
@@ -416,6 +452,13 @@ public class DhcpClient extends StateMachine {
         public Dependencies(NetworkStackIpMemoryStore store, IpProvisioningMetrics metrics) {
             mNetworkStackIpMemoryStore = store;
             mMetrics = metrics;
+        }
+
+        /**
+         * Reads from a file descriptor.
+         */
+        public int read(FileDescriptor fd, byte[] bytes, int byteOffset, int byteCount) {
+            return OsNoThrowCompat.read(fd, bytes, byteOffset, byteCount);
         }
 
         /**
@@ -600,13 +643,6 @@ public class DhcpClient extends StateMachine {
     }
 
     /**
-     * check whether or not to support DHCP Rapid Commit option.
-     */
-    public boolean isDhcpRapidCommitEnabled() {
-        return mDependencies.isFeatureNotChickenedOut(mContext, DHCP_RAPID_COMMIT_VERSION);
-    }
-
-    /**
      * check whether or not to support IP address conflict detection and DHCPDECLINE.
      */
     public boolean isDhcpIpConflictDetectEnabled() {
@@ -623,7 +659,7 @@ public class DhcpClient extends StateMachine {
 
     private void recordMetricEnabledFeatures() {
         mMetrics.setDhcpEnabledFeature(DhcpFeature.DF_INITREBOOT);
-        if (isDhcpRapidCommitEnabled()) mMetrics.setDhcpEnabledFeature(DhcpFeature.DF_RAPIDCOMMIT);
+        mMetrics.setDhcpEnabledFeature(DhcpFeature.DF_RAPIDCOMMIT);
         if (isDhcpIpConflictDetectEnabled()) mMetrics.setDhcpEnabledFeature(DhcpFeature.DF_DAD);
         if (mConfiguration.isPreconnectionEnabled) {
             mMetrics.setDhcpEnabledFeature(DhcpFeature.DF_FILS);
@@ -643,7 +679,7 @@ public class DhcpClient extends StateMachine {
         }
 
         mHwAddr = mIface.macAddr.toByteArray();
-        mInterfaceBroadcastAddr = SocketUtilsShimImpl.newInstance().makePacketSocketAddress(
+        mInterfaceBroadcastAddr = makePacketSocketAddress(
                 ETH_P_IP, mIface.index, DhcpPacket.ETHER_BROADCAST);
         return true;
     }
@@ -690,10 +726,11 @@ public class DhcpClient extends StateMachine {
         return optionsToSkip.toByteArray();
     }
 
-    private class DhcpPacketHandler extends PacketReader {
+    @VisibleForTesting
+    public class DhcpPacketHandler extends PacketReader {
         private FileDescriptor mPacketSock;
 
-        DhcpPacketHandler(Handler handler) {
+        public DhcpPacketHandler(Handler handler) {
             super(handler);
         }
 
@@ -742,13 +779,16 @@ public class DhcpClient extends StateMachine {
         }
 
         @Override
-        protected int readPacket(FileDescriptor fd, byte[] packetBuffer) throws Exception {
-            try {
-                return Os.read(fd, packetBuffer, 0, packetBuffer.length);
-            } catch (IOException | ErrnoException e) {
-                mMetricsLog.log(mIfaceName, new DhcpErrorEvent(DhcpErrorEvent.RECEIVE_ERROR));
-                throw e;
+        public int readPacket(FileDescriptor fd, byte[] packetBuffer) throws SocketException {
+            int ret = mDependencies.read(fd, packetBuffer, 0, packetBuffer.length);
+            if (ret < 0) {
+                // To keep the previous metric logging behavior, log RECEIVE_ERROR for any error
+                // other than EAGAIN or EINTR.
+                if (ret != -OsConstants.EAGAIN && ret != -OsConstants.EINTR) {
+                    mMetricsLog.log(mIfaceName, new DhcpErrorEvent(DhcpErrorEvent.RECEIVE_ERROR));
+                }
             }
+            return ret;
         }
 
         @Override
@@ -800,7 +840,7 @@ public class DhcpClient extends StateMachine {
         // taking Rapid Commit option, in order to prevent the potential interoperability issue
         // and be able to rollback later. See {@link DHCP_TIMEOUT_MS} for the (re)transmission
         // schedule with 10% jitter.
-        final boolean requestRapidCommit = isDhcpRapidCommitEnabled() && (getSecs() <= 4);
+        final boolean requestRapidCommit = (getSecs() <= 4);
         final ByteBuffer packet = DhcpPacket.buildDiscoverPacket(
                 DhcpPacket.ENCAP_L2, mTransactionId, getSecs(), mHwAddr,
                 DO_UNICAST, getRequestedParams(), requestRapidCommit, maybeGetHostnameForSending(),
@@ -893,13 +933,13 @@ public class DhcpClient extends StateMachine {
 
     private void notifySuccess() {
         maybeSaveLeaseToIpMemoryStore();
-        mController.sendMessage(
+        sendMessageToController(
                 CMD_POST_DHCP_ACTION, DHCP_SUCCESS, 0, new DhcpResults(mDhcpLease));
     }
 
     private void notifyFailure(int arg) {
         setLeaseExpiredToIpMemoryStore();
-        mController.sendMessage(CMD_POST_DHCP_ACTION, arg, 0, null);
+        sendMessageToController(CMD_POST_DHCP_ACTION, arg, 0, null);
     }
 
     private void acceptDhcpResults(DhcpResults results, String msg) {
@@ -929,9 +969,8 @@ public class DhcpClient extends StateMachine {
 
     /**
      * Quit the DhcpStateMachine.
-     *
-     * @hide
      */
+    @Hide
     public void doQuit() {
         Log.d(TAG, "doQuit");
         quit();
@@ -940,7 +979,7 @@ public class DhcpClient extends StateMachine {
     @Override
     protected void onQuitting() {
         Log.d(TAG, "onQuitting");
-        mController.sendMessage(CMD_ON_QUIT);
+        sendMessageToController(CMD_ON_QUIT);
     }
 
     abstract class LoggingState extends State {
@@ -1001,7 +1040,7 @@ public class DhcpClient extends StateMachine {
         @Override
         public void enter() {
             super.enter();
-            mController.sendMessage(CMD_PRE_DHCP_ACTION);
+            sendMessageToController(CMD_PRE_DHCP_ACTION);
         }
 
         @Override
@@ -1042,19 +1081,16 @@ public class DhcpClient extends StateMachine {
         public final List<DhcpOption> options;
         public final boolean isWifiManagedProfile;
         public final int hostnameSetting;
-        public final boolean populateLinkAddressLifetime;
 
         public Configuration(@Nullable final String l2Key, final boolean isPreconnectionEnabled,
                 @NonNull final List<DhcpOption> options,
                 final boolean isWifiManagedProfile,
-                final int hostnameSetting,
-                final boolean populateLinkAddressLifetime) {
+                final int hostnameSetting) {
             this.l2Key = l2Key;
             this.isPreconnectionEnabled = isPreconnectionEnabled;
             this.options = options;
             this.isWifiManagedProfile = isWifiManagedProfile;
             this.hostnameSetting = hostnameSetting;
-            this.populateLinkAddressLifetime = populateLinkAddressLifetime;
         }
     }
 
@@ -1391,7 +1427,7 @@ public class DhcpClient extends StateMachine {
         }
 
         protected void receivePacket(DhcpPacket packet) {
-            receiveOfferOrAckPacket(packet, isDhcpRapidCommitEnabled());
+            receiveOfferOrAckPacket(packet, true /* acceptRapidCommit */);
         }
     }
 
@@ -1459,7 +1495,7 @@ public class DhcpClient extends StateMachine {
 
             l2Packet.dstMacAddress = MacAddress.fromBytes(DhcpPacket.ETHER_BROADCAST);
             l2Packet.payload = Arrays.copyOf(packet.array(), packet.limit());
-            mController.sendMessage(CMD_START_PRECONNECTION, l2Packet);
+            sendMessageToController(CMD_START_PRECONNECTION, 0, 0, l2Packet);
         }
     }
 
@@ -1531,7 +1567,7 @@ public class DhcpClient extends StateMachine {
             // Tell IpManager to clear the IPv4 address. There is no need to
             // wait for confirmation since any subsequent packets are sent from
             // INADDR_ANY anyway (DISCOVER, REQUEST).
-            mController.sendMessage(CMD_CLEAR_LINKADDRESS);
+            sendMessageToController(CMD_CLEAR_LINKADDRESS);
         }
     }
 
@@ -1544,7 +1580,7 @@ public class DhcpClient extends StateMachine {
             // IpClient sees the IP address appear, it will enter provisioned state without any
             // configuration information from DHCP. http://b/146850745.
             notifySuccess();
-            mController.sendMessage(CMD_CONFIGURE_LINKADDRESS, mDhcpLease.leaseDuration, 0,
+            sendMessageToController(CMD_CONFIGURE_LINKADDRESS, mDhcpLease.leaseDuration, 0,
                     mDhcpLease.ipAddress);
         }
 
@@ -1923,23 +1959,18 @@ public class DhcpClient extends StateMachine {
                     // the registered IpManager.Callback.  IP address changes
                     // are not supported here.
                     acceptDhcpResults(results, mLeaseMsg);
-                    if (mConfiguration.populateLinkAddressLifetime) {
-                        // Transit to ConfiguringInterfaceState and notify address renew
-                        // or rebind with success, and refresh the IPv4 address lifetime
-                        // via netlink message there. Otherwise, the IPv4 address will end
-                        // up being deleted from the interface when the address lifetime
-                        // expires. Transit back to BoundState later and schedule new lease
-                        // expiry once the address lifetime is successfully updated.
-                        // This change is required since the user space updates the deprecationTime
-                        // and expirationTime of IPv4 link address when it receives the netlink
-                        // message from kernel. Previously the lifetime of an IPv4 address was
-                        // always permanent, so we don't need to maintain lifetime updates in
-                        // user space.
-                        transitionTo(mConfiguringInterfaceState);
-                    } else {
-                        notifySuccess();
-                        transitionTo(mDhcpBoundState);
-                    }
+                    // Transit to ConfiguringInterfaceState and notify address renew
+                    // or rebind with success, and refresh the IPv4 address lifetime
+                    // via netlink message there. Otherwise, the IPv4 address will end
+                    // up being deleted from the interface when the address lifetime
+                    // expires. Transit back to BoundState later and schedule new lease
+                    // expiry once the address lifetime is successfully updated.
+                    // This change is required since the user space updates the deprecationTime
+                    // and expirationTime of IPv4 link address when it receives the netlink
+                    // message from kernel. Previously the lifetime of an IPv4 address was
+                    // always permanent, so we don't need to maintain lifetime updates in
+                    // user space.
+                    transitionTo(mConfiguringInterfaceState);
                 }
             } else if (packet instanceof DhcpNakPacket) {
                 Log.d(TAG, "Received NAK, returning to StoppedState");
@@ -2126,7 +2157,7 @@ public class DhcpClient extends StateMachine {
 
             // Restore power save and suspend optimization if it was disabled before.
             if (mRegisteredForPreDhcpNotification) {
-                mController.sendMessage(CMD_POST_DHCP_ACTION, DHCP_IPV6_ONLY, 0, null);
+                sendMessageToController(CMD_POST_DHCP_ACTION, DHCP_IPV6_ONLY, 0, null);
             }
         }
 

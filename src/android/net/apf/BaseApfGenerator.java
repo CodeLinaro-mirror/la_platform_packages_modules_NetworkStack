@@ -20,6 +20,7 @@ import static android.net.apf.BaseApfGenerator.Rbit.Rbit0;
 import static android.net.apf.BaseApfGenerator.Rbit.Rbit1;
 import static android.net.apf.BaseApfGenerator.Register.R0;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.util.SparseArray;
 
@@ -32,9 +33,8 @@ import java.util.Objects;
 
 /**
  * The base class for APF assembler/generator.
- *
- * @hide
  */
+@Hide
 public abstract class BaseApfGenerator {
 
     public BaseApfGenerator(int version, int ramSize, int clampSize,
@@ -950,14 +950,18 @@ public abstract class BaseApfGenerator {
         SLOT_4(4),
         SLOT_5(5),
         SLOT_6(6),
-        SLOT_7(7),
 
         /**
          * First memory slot containing prefilled (ie. non-zero) values.
          * Can be used in range comparisons to determine if memory slot index
          * is within prefilled slots.
          */
-        FIRST_PREFILLED(8),
+        FIRST_PREFILLED(7),
+
+        /**
+         * Slot #7 is used for indicating the internal state to the running program.
+         */
+        INTERNAL_STATE(7),
 
         /**
          * Slot #8 is used for the APFv6+ version.

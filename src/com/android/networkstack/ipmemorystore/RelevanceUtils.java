@@ -16,14 +16,15 @@
 
 package com.android.networkstack.ipmemorystore;
 
+import android.annotation.Hide;
+
 import com.android.internal.annotations.VisibleForTesting;
 
 /**
  * A class containing the logic around the relevance value for
  * IP Memory Store.
- *
- * @hide
  */
+@Hide
 public final class RelevanceUtils {
     /**
      * The relevance is a decaying value that gets lower and lower until it
@@ -291,7 +292,7 @@ public final class RelevanceUtils {
      * As opposed to bumpExpiryDuration, this function takes the old timestamp and returns the
      * new timestamp.
      *
-     * {@see bumpExpiryDuration}, and keep in mind that the bump depends on when this is called,
+     * {@link bumpExpiryDuration}, and keep in mind that the bump depends on when this is called,
      * because the relevance decays exponentially, therefore bumping up a high relevance (for a
      * date far in the future) is less potent than bumping up a low relevance (for a date in
      * a close future).
