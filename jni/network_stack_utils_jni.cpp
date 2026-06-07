@@ -34,7 +34,14 @@
 
 #include <nativehelper/JNIHelp.h>
 #include <netjniutils/netjniutils.h>
-#include <cutils/android_filesystem_config.h>
+// AID_* constants are stable Android IDs.
+// Synced from
+// system/core/libcutils/include/private/android_filesystem_config.h. They are
+// defined locally here to avoid a dependency on platform-private headers since
+// this mainline JNI library is built against the SDK.
+#define AID_ROOT 0
+#define AID_SYSTEM 1000
+#define AID_NETWORK_STACK 1073
 
 #include <android/log.h>
 #include <bpf/BpfClassic.h>
