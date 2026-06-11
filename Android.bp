@@ -79,13 +79,15 @@ java_defaults {
 // The versions of the android library containing network stack code compiled for each SDK variant.
 android_library {
     name: "NetworkStackApiCurrentLib",
+    static_libs: [
+        "statslog-networkstack-current",
+    ],
     defaults: [
         "NetworkStackReleaseApiLevel",
         "NetworkStackAndroidLibraryDefaults",
     ],
     srcs: [
         "src/**/*.java",
-        ":statslog-networkstack-java-gen-current",
     ],
     manifest: "AndroidManifestBase.xml",
     visibility: [
@@ -101,13 +103,15 @@ android_library {
 
 android_library {
     name: "NetworkStackApiStableLib",
+    static_libs: [
+        "statslog-networkstack-stable",
+    ],
     defaults: [
         "NetworkStackReleaseApiLevel",
         "NetworkStackAndroidLibraryDefaults",
     ],
     srcs: [
         "src/**/*.java",
-        ":statslog-networkstack-java-gen-stable",
     ],
     manifest: "AndroidManifestBase.xml",
     visibility: [
@@ -294,22 +298,24 @@ cc_library_shared {
     ],
 }
 
-genrule {
-    name: "statslog-networkstack-java-gen-current",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module network_stack" +
-        " --javaPackage com.android.networkstack.metrics --javaClass NetworkStackStatsLog" +
-        " --minApiLevel 31",
-    out: ["com/android/networkstack/metrics/NetworkStackStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-networkstack-current",
+    module_name: "network_stack",
+    package_name: "com.android.networkstack.metrics",
+    class_name: "NetworkStackStatsLog",
+    sdk_version: "module_current",
+    libs: ["framework-statsd.stubs.module_lib"],
+    min_sdk_version: "31",
 }
 
-genrule {
-    name: "statslog-networkstack-java-gen-stable",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module network_stack" +
-        " --javaPackage com.android.networkstack.metrics --javaClass NetworkStackStatsLog" +
-        " --minApiLevel 31",
-    out: ["com/android/networkstack/metrics/NetworkStackStatsLog.java"],
+java_stats_log_library {
+    name: "statslog-networkstack-stable",
+    module_name: "network_stack",
+    package_name: "com.android.networkstack.metrics",
+    class_name: "NetworkStackStatsLog",
+    sdk_version: "module_current",
+    libs: ["framework-statsd.stubs.module_lib"],
+    min_sdk_version: "31",
 }
 
 version_code_networkstack_test = "999999999"
