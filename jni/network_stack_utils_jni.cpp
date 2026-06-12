@@ -52,22 +52,20 @@
 #include "nl_android_apf.h"
 
 namespace android {
+
 constexpr const char NETWORKSTACKUTILS_PKG_NAME[] =
     "com/android/networkstack/util/NetworkStackUtils";
 
 static const uint16_t kDhcpClientPort = 68;
 
 static bool checkLenAndCopy(JNIEnv *env, const jbyteArray& addr, int len, void *dst) {
-    if (env->GetArrayLength(addr) != len) {
-        return false;
-    }
+    if (env->GetArrayLength(addr) != len) return false;
     env->GetByteArrayRegion(addr, 0, len, reinterpret_cast<jbyte*>(dst));
     return true;
 }
 
-static void jniThrowNLException(JNIEnv *env, const char *functionName, int error) {
-    jniThrowExceptionFmt(env, "java/io/IOException", "%s failed: %s", functionName,
-                         nl_geterror(error));
+static void jniThrowNLException(JNIEnv *env, const char *funcName, int error) {
+    jniThrowExceptionFmt(env, "java/io/IOException", "%s failed: %s", funcName, nl_geterror(error));
 }
 
 static void network_stack_utils_addArpEntry(JNIEnv *env, jclass clazz, jbyteArray ethAddr,
@@ -102,6 +100,7 @@ static void network_stack_utils_addArpEntry(JNIEnv *env, jclass clazz, jbyteArra
         jniThrowExceptionFmt(env, "java/io/IOException", "Invalid file descriptor");
         return;
     }
+
     // See also: man 7 arp
     if (ioctl(fd, SIOCSARP, &req)) {
         jniThrowExceptionFmt(env, "java/io/IOException", "ioctl error: %s", strerror(errno));
@@ -307,15 +306,25 @@ static void network_stack_utils_attachControlPacketFilter(
     }
 }
 
-struct ScopedNlSock {
+class ScopedNlSock {
     struct nl_sock *sock;
+
+    // disallow copy/assignment
+    ScopedNlSock(const ScopedNlSock&) = delete;
+    ScopedNlSock& operator=(const ScopedNlSock&) = delete;
+  public:
     ScopedNlSock() : sock(nl_socket_alloc()) {}
     ~ScopedNlSock() { if (sock) nl_socket_free(sock); }
     operator struct nl_sock*() const { return sock; }
 };
 
-struct ScopedNlMsg {
+class ScopedNlMsg {
     struct nl_msg *msg;
+
+    // disallow copy/assignment
+    ScopedNlMsg(const ScopedNlMsg&) = delete;
+    ScopedNlMsg& operator=(const ScopedNlMsg&) = delete;
+  public:
     ScopedNlMsg() : msg(nlmsg_alloc_size(16384)) {}
     ~ScopedNlMsg() { if (msg) nlmsg_free(msg); }
     operator struct nl_msg*() const { return msg; }
@@ -363,7 +372,7 @@ static jlong network_stack_utils_getApfCapabilities(JNIEnv *env, jclass clazz,
     }
 
     ScopedNlSock sock;
-    if (!sock.sock) {
+    if (!sock) {
         jniThrowErrnoException(env, "getApfCapabilities - alloc", ENOMEM);
         return -1;
     }
@@ -374,7 +383,7 @@ static jlong network_stack_utils_getApfCapabilities(JNIEnv *env, jclass clazz,
     }
 
     ScopedNlMsg msg;
-    if (!msg.msg) {
+    if (!msg) {
         jniThrowErrnoException(env, "getApfCapabilities - msg", ENOMEM);
         return -1;
     }
@@ -417,10 +426,11 @@ static void network_stack_utils_installPacketFilter(JNIEnv *env, jclass clazz,
     }
 
     ScopedNlSock sock;
-    if (!sock.sock) {
+    if (!sock) {
         jniThrowErrnoException(env, "installPacketFilter - alloc", ENOMEM);
         return;
     }
+
     int rv = genl_connect(sock);
     if (rv < 0) {
         jniThrowNLException(env, "installPacketFilter - connect", rv);
@@ -428,7 +438,7 @@ static void network_stack_utils_installPacketFilter(JNIEnv *env, jclass clazz,
     }
 
     ScopedNlMsg msg;
-    if (!msg.msg) {
+    if (!msg) {
         jniThrowErrnoException(env, "installPacketFilter - msg", ENOMEM);
         return;
     }
@@ -530,7 +540,7 @@ static jboolean network_stack_utils_readPacketFilterRam(JNIEnv *env,
     }
 
     ScopedNlSock sock;
-    if (!sock.sock) {
+    if (!sock) {
         jniThrowErrnoException(env, "readPacketFilterRam - alloc", ENOMEM);
         return false;
     }
@@ -541,7 +551,7 @@ static jboolean network_stack_utils_readPacketFilterRam(JNIEnv *env,
     }
 
     ScopedNlMsg msg;
-    if (!msg.msg) {
+    if (!msg) {
         jniThrowErrnoException(env, "readPacketFilterRam - msg", ENOMEM);
         return false;
     }
@@ -610,10 +620,11 @@ extern "C" jint JNI_OnLoad(JavaVM *vm, void*) {
     // generic netlink requires sepolicy changes added in T,
     // but this is entirely useless prior to at least 26Q3 (37 being 26Q2)
     if (android_get_device_api_level() >= 37) {
-        struct nl_sock *sock = nl_socket_alloc();
+        ScopedNlSock sock;
         if (!sock) return JNI_ERR;
+        ScopedNlMsg msg;
+        if (!msg) return JNI_ERR;
         if (genl_connect(sock) < 0) {
-            nl_socket_free(sock);
             // avc: denied { create } for comm="roidJUnitRunner" scontext=u:r:untrusted_app:s0:c128,c256,c512,c768 tcontext=u:r:untrusted_app:s0:c... tclass=netlink_generic_socket app=com.android.server.networkstack.tests
             uid_t u = geteuid();
             if (u == AID_NETWORK_STACK) return JNI_ERR;
@@ -622,7 +633,6 @@ extern "C" jint JNI_OnLoad(JavaVM *vm, void*) {
             return JNI_VERSION_1_6;
         }
         apf_family_id = genl_ctrl_resolve(sock, NL_ANDROID_APF_FAMILY_NAME);
-        nl_socket_free(sock);
     }
 
     return JNI_VERSION_1_6;
