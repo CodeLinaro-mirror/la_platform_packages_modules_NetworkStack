@@ -2187,7 +2187,9 @@ public class NetworkMonitorTest {
                 .startCaptivePortalApp(networkCaptor.capture(), bundleCaptor.capture());
         verify(mNotifier).notifyCaptivePortalValidationPending(networkCaptor.getValue());
         final Bundle bundle = bundleCaptor.getValue();
-        final Network bundleNetwork = bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK);
+        final Network bundleNetwork = SdkLevel.isAtLeastT()
+                ? bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK, Network.class)
+                : bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK);
         assertEquals(TEST_NETID, bundleNetwork.netId);
         // network is passed both in bundle and as parameter, as the bundle is opaque to the
         // framework and only intended for the captive portal app, but the framework needs
@@ -3318,7 +3320,9 @@ public class NetworkMonitorTest {
             .startCaptivePortalApp(networkCaptor.capture(), bundleCaptor.capture());
         verify(mNotifier).notifyCaptivePortalValidationPending(networkCaptor.getValue());
         final Bundle bundle = bundleCaptor.getValue();
-        final Network bundleNetwork = bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK);
+        final Network bundleNetwork = SdkLevel.isAtLeastT()
+                ? bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK, Network.class)
+                : bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK);
         assertEquals(TEST_NETID, bundleNetwork.netId);
         // Network is passed both in bundle and as parameter, as the bundle is opaque to the
         // framework and only intended for the captive portal app, but the framework needs
@@ -3658,8 +3662,11 @@ public class NetworkMonitorTest {
                 argThat(network -> TEST_NETID == network.netId),
                 argThat(bundle -> bundle.getString(
                         ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL).equals(TEST_LOGIN_URL)
-                        && TEST_NETID == ((Network) bundle.getParcelable(
-                        ConnectivityManager.EXTRA_NETWORK)).netId));
+                        && TEST_NETID == (SdkLevel.isAtLeastT()
+                                ? bundle.getParcelable(
+                                        ConnectivityManager.EXTRA_NETWORK, Network.class)
+                                : (Network) bundle.getParcelable(
+                                        ConnectivityManager.EXTRA_NETWORK)).netId));
     }
 
     @Test
@@ -3686,8 +3693,9 @@ public class NetworkMonitorTest {
                 NetworkMonitor.EXTRA_CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN));
         assertEquals(TEST_LOGIN_URL,
                 bundle.getString(ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL));
-        assertEquals(TEST_NETID, ((Network) bundle.getParcelable(
-                ConnectivityManager.EXTRA_NETWORK)).netId);
+        assertEquals(TEST_NETID, (SdkLevel.isAtLeastT()
+                ? bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK, Network.class)
+                : (Network) bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK)).netId);
     }
 
     @Test
@@ -3722,8 +3730,9 @@ public class NetworkMonitorTest {
                 NetworkMonitor.EXTRA_CAPTIVE_PORTAL_CUSTOM_TAB_OPT_IN));
         assertEquals(TEST_LOGIN_URL,
                 bundle.getString(ConnectivityManager.EXTRA_CAPTIVE_PORTAL_URL));
-        assertEquals(TEST_NETID, ((Network) bundle.getParcelable(
-                ConnectivityManager.EXTRA_NETWORK)).netId);
+        assertEquals(TEST_NETID, (SdkLevel.isAtLeastT()
+                ? bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK, Network.class)
+                : (Network) bundle.getParcelable(ConnectivityManager.EXTRA_NETWORK)).netId);
     }
 
     @Test
