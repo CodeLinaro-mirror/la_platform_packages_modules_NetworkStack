@@ -31,9 +31,8 @@
 #include <stdlib.h>
 #include <sys/system_properties.h>
 #include <android/api-level.h>
-
+#include <android/file_descriptor_jni.h>
 #include <nativehelper/JNIHelp.h>
-#include <netjniutils/netjniutils.h>
 // AID_* constants are stable Android IDs.
 // Synced from
 // system/core/libcutils/include/private/android_filesystem_config.h. They are
@@ -95,7 +94,7 @@ static void network_stack_utils_addArpEntry(JNIEnv *env, jclass clazz, jbyteArra
     env->GetStringUTFRegion(ifname, 0, ifLen, req.arp_dev);
 
     req.arp_flags = ATF_COM;  // Completed entry (ha valid)
-    int fd = netjniutils::GetNativeFileDescriptor(env, javaFd);
+    int fd = AFileDescriptor_getFd(env, javaFd);
     if (fd < 0) {
         jniThrowExceptionFmt(env, "java/io/IOException", "Invalid file descriptor");
         return;
@@ -134,7 +133,7 @@ static void network_stack_utils_attachDhcpFilter(JNIEnv *env, jclass clazz, jobj
         filter_code,
     };
 
-    int fd = netjniutils::GetNativeFileDescriptor(env, javaFd);
+    int fd = AFileDescriptor_getFd(env, javaFd);
     if (setsockopt(fd, SOL_SOCKET, SO_ATTACH_FILTER, &filter, sizeof(filter)) != 0) {
         jniThrowErrnoException(env, "setsockopt(SO_ATTACH_FILTER)", errno);
     }
@@ -202,7 +201,7 @@ static void network_stack_utils_attachEgressMulticastReportFilter(
             filter_code,
     };
 
-    int fd = netjniutils::GetNativeFileDescriptor(env, javaFd);
+    int fd = AFileDescriptor_getFd(env, javaFd);
     if (setsockopt(fd, SOL_SOCKET, SO_ATTACH_FILTER, &filter, sizeof(filter)) != 0) {
         jniThrowErrnoException(env, "setsockopt(SO_ATTACH_FILTER)", errno);
     }
@@ -229,7 +228,7 @@ static void network_stack_utils_attachRaFilter(JNIEnv *env, jclass clazz, jobjec
         filter_code,
     };
 
-    int fd = netjniutils::GetNativeFileDescriptor(env, javaFd);
+    int fd = AFileDescriptor_getFd(env, javaFd);
     if (setsockopt(fd, SOL_SOCKET, SO_ATTACH_FILTER, &filter, sizeof(filter)) != 0) {
         jniThrowErrnoException(env, "setsockopt(SO_ATTACH_FILTER)", errno);
     }
@@ -300,7 +299,7 @@ static void network_stack_utils_attachControlPacketFilter(
         filter_code,
     };
 
-    int fd = netjniutils::GetNativeFileDescriptor(env, javaFd);
+    int fd = AFileDescriptor_getFd(env, javaFd);
     if (setsockopt(fd, SOL_SOCKET, SO_ATTACH_FILTER, &filter, sizeof(filter)) != 0) {
         jniThrowErrnoException(env, "setsockopt(SO_ATTACH_FILTER)", errno);
     }

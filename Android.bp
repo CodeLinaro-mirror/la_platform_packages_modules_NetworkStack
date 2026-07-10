@@ -257,11 +257,9 @@ cc_library_shared {
     min_sdk_version: "31",
     shared_libs: [
         "liblog",
+        "libnativehelper",
         "libnativehelper_compat_libc++",
         "libnl_for_apk",
-    ],
-    static_libs: [
-        "libnetjniutils",
     ],
     cflags: [
         "-Wall",
