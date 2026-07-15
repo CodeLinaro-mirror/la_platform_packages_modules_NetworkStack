@@ -1041,6 +1041,14 @@ public class IpClient extends StateMachine {
         }
 
         /**
+         * Create a ConnectivityPacketTracker instance.
+         */
+        public ConnectivityPacketTracker makeConnectivityPacketTracker(
+                Handler handler, InterfaceParams ifParams, LocalLog log) {
+            return new ConnectivityPacketTracker(handler, ifParams, log, true /* attachFilter */);
+        }
+
+        /**
          * Check if a specific IPv6 sysctl file exists or not.
          */
         public boolean hasIpv6Sysctl(final String ifname, final String name) {
@@ -3571,7 +3579,15 @@ public class IpClient extends StateMachine {
             }
 
             mPacketTracker = createPacketTracker();
-            if (mPacketTracker != null) mPacketTracker.start(mConfiguration.mDisplayName);
+            if (mPacketTracker != null) {
+                mPacketTracker.setPacketCallback((recvbuf, length) -> {
+                    // Runs on IpClient's handler thread, same as ApfFilter.
+                    if (mApfFilter != null) {
+                        mApfFilter.processRawPacket(recvbuf, length);
+                    }
+                });
+                mPacketTracker.start(mConfiguration.mDisplayName);
+            }
 
             if (!mDhcp6PacketDispatcher.start()) {
                 Log.e(TAG, "Failed to start DHCPv6 packet dispatcher");
@@ -3642,11 +3658,10 @@ public class IpClient extends StateMachine {
 
         private ConnectivityPacketTracker createPacketTracker() {
             try {
-                return new ConnectivityPacketTracker(
+                return mDependencies.makeConnectivityPacketTracker(
                         getHandler(),
                         mInterfaceParams,
-                        mConnectivityPacketLog,
-                        true /* attachFilter */);
+                        mConnectivityPacketLog);
             } catch (IllegalArgumentException e) {
                 return null;
             }

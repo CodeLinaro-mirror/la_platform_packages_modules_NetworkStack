@@ -4495,6 +4495,18 @@ public class ApfFilter {
     }
 
     /**
+     * Processes a raw packet received on the interface.
+     * This method receives all packets captured by ConnectivityPacketTracker (which includes
+     * ARP, DHCP, and IPv6 RS/RA/NS/NA packets). The implementation is expected to filter
+     * for packets of interest (e.g. GARP).
+     *
+     * @param packet the raw packet bytes. The array MUST NOT be mutated.
+     * @param length the length of the packet.
+     */
+    public void processRawPacket(byte[] packet, int length) {
+    }
+
+    /**
      * Process an RA packet, updating the list of known RAs and installing a new APF program
      * if the current APF program should be updated.
      */

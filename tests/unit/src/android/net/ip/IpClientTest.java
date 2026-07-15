@@ -210,6 +210,7 @@ public class IpClientTest {
     @Mock private IpClientNetlinkMonitor mNetlinkMonitor;
     @Mock private PackageManager mPackageManager;
     @Mock private ApfFilter mApfFilter;
+    @Mock private ConnectivityPacketTracker mPacketTracker;
     @Mock private DhcpClient mDhcpClient;
     @Mock private Dhcp6Client mDhcp6Client;
     @Mock private NetworkQuirkMetrics mQuirkMetrics;
@@ -241,6 +242,8 @@ public class IpClientTest {
         when(mNetlinkMonitor.start()).thenReturn(true);
         when(mDependencies.makeDhcpClient(any(), any(), any(), any()))
                 .thenReturn(mDhcpClient);
+        when(mDependencies.makeConnectivityPacketTracker(any(), any(), any()))
+                .thenReturn(mPacketTracker);
         when(mDependencies.makeDhcp6Client(any(), any(), any(), any(), any()))
                 .thenReturn(mDhcp6Client);
         when(mDependencies.getNetworkQuirkMetrics()).thenReturn(mQuirkMetrics);
@@ -1626,6 +1629,29 @@ public class IpClientTest {
 
         // Verify the message is cleared
         assertFalse(handler.hasMessages(Dhcp6Client.CMD_DHCP6_RESULT));
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testConnectivityPacketTrackerCallback() throws Exception {
+        when(mDependencies.maybeCreateApfFilter(any(), any(), any(), any(), any(),
+                any())).thenReturn(mApfFilter);
+        final IpClient ipc = makeIpClient(TEST_IFNAME);
+        verifyApfFilterCreatedOnStart(ipc, true /* isApfSupported */);
+
+        verify(mDependencies).makeConnectivityPacketTracker(any(), any(), any());
+        verify(mPacketTracker).start(any());
+
+        final ArgumentCaptor<ConnectivityPacketTracker.PacketCallback> callbackCaptor =
+                ArgumentCaptor.forClass(ConnectivityPacketTracker.PacketCallback.class);
+        verify(mPacketTracker).setPacketCallback(callbackCaptor.capture());
+        final ConnectivityPacketTracker.PacketCallback callback = callbackCaptor.getValue();
+
+        final byte[] packet = new byte[100];
+        callback.onPacketReceived(packet, packet.length);
+
+        verify(mApfFilter).processRawPacket(eq(packet), eq(packet.length));
 
         ipc.shutdown();
     }
