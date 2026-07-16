@@ -385,7 +385,8 @@ public class DhcpClient extends StateMachine {
     private InterfaceParams mIface;
     // TODO: MacAddress-ify more of this class hierarchy.
     private byte[] mHwAddr;
-    private SocketAddress mInterfaceBroadcastAddr;
+    private SocketAddress mInterfaceIpBroadcastAddr;
+    private SocketAddress mInterfaceArpBroadcastAddr;
     private int mTransactionId;
     private long mTransactionStartMillis;
     private DhcpResults mDhcpLease;
@@ -679,8 +680,10 @@ public class DhcpClient extends StateMachine {
         }
 
         mHwAddr = mIface.macAddr.toByteArray();
-        mInterfaceBroadcastAddr = makePacketSocketAddress(
+        mInterfaceIpBroadcastAddr = makePacketSocketAddress(
                 ETH_P_IP, mIface.index, DhcpPacket.ETHER_BROADCAST);
+        mInterfaceArpBroadcastAddr = makePacketSocketAddress(
+                ETH_P_ARP, mIface.index, DhcpPacket.ETHER_BROADCAST);
         return true;
     }
 
@@ -811,7 +814,7 @@ public class DhcpClient extends StateMachine {
         try {
             if (encap == DhcpPacket.ENCAP_L2) {
                 if (DBG) Log.d(TAG, "Broadcasting " + description);
-                mDhcpPacketHandler.transmitPacket(buf, mInterfaceBroadcastAddr);
+                mDhcpPacketHandler.transmitPacket(buf, mInterfaceIpBroadcastAddr);
             } else if (encap == DhcpPacket.ENCAP_BOOTP && to.equals(INADDR_BROADCAST)) {
                 if (DBG) Log.d(TAG, "Broadcasting " + description);
                 // We only send L3-encapped broadcasts in DhcpRebindingState,
@@ -1839,12 +1842,12 @@ public class DhcpClient extends StateMachine {
 
         private boolean sendArpProbe() {
             return mIpConflictDetector.transmitPacket(mTargetIp /* target IP */,
-                    INADDR_ANY /* sender IP */, mHwAddr, mInterfaceBroadcastAddr);
+                    INADDR_ANY /* sender IP */, mHwAddr, mInterfaceArpBroadcastAddr);
         }
 
         private boolean sendArpAnnounce() {
             return mIpConflictDetector.transmitPacket(mTargetIp /* target IP */,
-                    mTargetIp /* sender IP */, mHwAddr, mInterfaceBroadcastAddr);
+                    mTargetIp /* sender IP */, mHwAddr, mInterfaceArpBroadcastAddr);
         }
     }
 
