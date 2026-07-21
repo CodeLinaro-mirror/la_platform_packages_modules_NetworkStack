@@ -442,8 +442,6 @@ public class NetworkMonitorTest {
         doReturn(200).when(mDependencies).getDeviceConfigPropertyInt(
                 eq(NAMESPACE_CONNECTIVITY), eq(CONFIG_ASYNC_PRIVDNS_PROBE_TIMEOUT_MS), anyInt());
         setTcpPollingInterval(DataStallUtils.DEFAULT_TCP_POLLING_INTERVAL_MS);
-
-        doReturn(false).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(false).when(mDependencies).networkMonitorDnsDdr();
 
         doAnswer((invocation) -> {
@@ -1404,7 +1402,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testIsCaptivePortal_CapportApiIsPortalWithValidPortalUrl() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         setSslException(mHttpsConnection);
         final long bytesRemaining = 10_000L;
         final long secondsRemaining = 500L;
@@ -4133,7 +4130,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testVenueInfoUrlRedacted_FallbackProbe_ClosedPortal() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies).isFeatureNotChickenedOut(any(),
                 eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
         setApiContent(mCapportApiConnection, "{'captive': false,"
@@ -4163,7 +4159,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testVenueInfoUrlRedacted_HttpProbe_ClosedPortal() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies).isFeatureNotChickenedOut(any(),
                 eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
         setApiContent(mCapportApiConnection, "{'captive': false,"
@@ -4189,7 +4184,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testVenueInfoUrlRedacted_MultiParallelProbe_ClosedPortal() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies)
                 .isFeatureNotChickenedOut(any(),
                         eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
@@ -4220,7 +4214,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testCapportDataReported_MultiParallelProbe_Succeed() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies)
                 .isFeatureNotChickenedOut(any(),
                         eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
@@ -4253,7 +4246,6 @@ public class NetworkMonitorTest {
 
     @Test
     public void testCapportDataReported_MultiParallelProbe_Partial() throws Exception {
-        doReturn(true).when(mDependencies).networkMonitorRedactVenueInfoUrl();
         doReturn(true).when(mDependencies)
                 .isFeatureNotChickenedOut(any(),
                         eq(NETWORKMONITOR_USE_CAPPORT_DATA_IN_FALLBACK));
