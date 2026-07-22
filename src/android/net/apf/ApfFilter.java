@@ -4495,6 +4495,32 @@ public class ApfFilter {
     }
 
     /**
+     * Utility method to determine if a raw packet is a gratuitous ARP (GARP) reply.
+     * A GARP reply is an ARP reply packet (opcode == 2) where the sender protocol
+     * address (SPA) equals the target protocol address (TPA) and SPA != 0.0.0.0.
+     *
+     * @param packet the raw packet bytes.
+     * @param length the length of the packet.
+     * @return true if the packet is a GARP reply, false otherwise.
+     */
+    @VisibleForTesting
+    public static boolean isGarpReplyPacket(@NonNull byte[] packet, int length) {
+        if (length < ARP_TARGET_IP_ADDRESS_OFFSET + IPV4_ADDR_LEN
+                || packet.length < length) {
+            return false;
+        }
+        if (getUint16(packet, ETH_ETHERTYPE_OFFSET) != ETH_P_ARP) return false;
+        for (int i = 0; i < ARP_IPV4_HEADER.length; i++) {
+            if (packet[ARP_HEADER_OFFSET + i] != ARP_IPV4_HEADER[i]) return false;
+        }
+        if (getUint16(packet, ARP_OPCODE_OFFSET) != ARP_OPCODE_REPLY) return false;
+
+        final int spa = bytesToBEInt(packet, ARP_SOURCE_IP_ADDRESS_OFFSET);
+        final int tpa = bytesToBEInt(packet, ARP_TARGET_IP_ADDRESS_OFFSET);
+        return spa != IPV4_ANY_HOST_ADDRESS && spa == tpa;
+    }
+
+    /**
      * Processes a raw packet received on the interface.
      * This method receives all packets captured by ConnectivityPacketTracker (which includes
      * ARP, DHCP, and IPv6 RS/RA/NS/NA packets). The implementation is expected to filter
@@ -5291,10 +5317,18 @@ public class ApfFilter {
     }
 
     private static int bytesToBEInt(byte[] bytes) {
-        return (uint8(bytes[0]) << 24)
-                + (uint8(bytes[1]) << 16)
-                + (uint8(bytes[2]) << 8)
-                + (uint8(bytes[3]));
+        return bytesToBEInt(bytes, 0);
+    }
+
+    private static int getUint16(byte[] bytes, int position) {
+        return (uint8(bytes[position]) << 8) | uint8(bytes[position + 1]);
+    }
+
+    private static int bytesToBEInt(byte[] bytes, int position) {
+        return (uint8(bytes[position]) << 24)
+                | (uint8(bytes[position + 1]) << 16)
+                | (uint8(bytes[position + 2]) << 8)
+                | uint8(bytes[position + 3]);
     }
 
     private void sendNetworkQuirkMetrics(final NetworkQuirkEvent event) {

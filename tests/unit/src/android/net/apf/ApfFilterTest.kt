@@ -140,6 +140,8 @@ import java.nio.ByteOrder
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import libcore.io.IoUtils
 import org.junit.After
 import org.junit.Assume.assumeTrue
@@ -8936,5 +8938,51 @@ class ApfFilterTest {
             HexDump.hexStringToByteArray(ucastTDLSPkt),
             PASSED_NON_IP_UNICAST
         )
+    }
+
+    @Test
+    fun testIsGarpReplyPacket() {
+        // Scapy: Ether(dst="ff:ff:ff:ff:ff:ff", src="02:03:04:05:06:07") /
+        //        ARP(op=2, hwsrc="02:03:04:05:06:07", psrc="10.0.0.1", pdst="10.0.0.1")
+        val garpReply = HexDump.hexStringToByteArray(
+            "ffffffffffff02030405060708060001080006040002" +
+            "0203040506070a0000010203040506070a000001"
+        )
+        assertTrue(ApfFilter.isGarpReplyPacket(garpReply, garpReply.size))
+
+        // Scapy: Ether(dst="ff:ff:ff:ff:ff:ff", src="02:03:04:05:06:07") /
+        //        ARP(op=1, hwsrc="02:03:04:05:06:07", psrc="10.0.0.1", pdst="10.0.0.1")
+        val garpRequest = HexDump.hexStringToByteArray(
+            "ffffffffffff02030405060708060001080006040001" +
+            "0203040506070a0000010000000000000a000001"
+        )
+        assertFalse(ApfFilter.isGarpReplyPacket(garpRequest, garpRequest.size))
+
+        // Scapy: Ether(dst="ff:ff:ff:ff:ff:ff", src="02:03:04:05:06:07") /
+        //        ARP(op=2, hwsrc="02:03:04:05:06:07", psrc="10.0.0.1", pdst="10.0.0.2")
+        val standardArpReply = HexDump.hexStringToByteArray(
+            "ffffffffffff02030405060708060001080006040002" +
+            "0203040506070a0000010203040506070a000002"
+        )
+        assertFalse(ApfFilter.isGarpReplyPacket(standardArpReply, standardArpReply.size))
+
+        // Scapy: Ether(dst="ff:ff:ff:ff:ff:ff", src="02:03:04:05:06:07") /
+        //        ARP(op=2, hwsrc="02:03:04:05:06:07", psrc="0.0.0.0", pdst="0.0.0.0")
+        val zeroIpReply = HexDump.hexStringToByteArray(
+            "ffffffffffff02030405060708060001080006040002" +
+            "0203040506070000000002030405060700000000"
+        )
+        assertFalse(ApfFilter.isGarpReplyPacket(zeroIpReply, zeroIpReply.size))
+
+        // Scapy: Ether(dst="ff:ff:ff:ff:ff:ff", src="02:03:04:05:06:07", type=0x0800) /
+        //        Raw(load="0"*28)
+        val ipPacket = HexDump.hexStringToByteArray(
+            "ffffffffffff0203040506070800" +
+            "00000000000000000000000000000000000000000000000000000000"
+        )
+        assertFalse(ApfFilter.isGarpReplyPacket(ipPacket, ipPacket.size))
+
+        // Truncated packet
+        assertFalse(ApfFilter.isGarpReplyPacket(garpReply, 20))
     }
 }
