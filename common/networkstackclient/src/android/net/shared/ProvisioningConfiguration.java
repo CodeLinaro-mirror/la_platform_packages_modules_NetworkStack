@@ -629,30 +629,22 @@ public class ProvisioningConfiguration {
 
     @VisibleForTesting
     static String ipv4ProvisioningModeToString(int mode) {
-        switch (mode) {
-            case PROV_IPV4_DISABLED:
-                return "disabled";
-            case PROV_IPV4_STATIC:
-                return "static";
-            case PROV_IPV4_DHCP:
-                return "dhcp";
-            default:
-                return "unknown";
-        }
+        return switch (mode) {
+            case PROV_IPV4_DISABLED -> "disabled";
+            case PROV_IPV4_STATIC -> "static";
+            case PROV_IPV4_DHCP -> "dhcp";
+            default -> "unknown";
+        };
     }
 
     @VisibleForTesting
     static String ipv6ProvisioningModeToString(int mode) {
-        switch (mode) {
-            case PROV_IPV6_DISABLED:
-                return "disabled";
-            case PROV_IPV6_SLAAC:
-                return "slaac";
-            case PROV_IPV6_LINKLOCAL:
-                return "link-local";
-            default:
-                return "unknown";
-        }
+        return switch (mode) {
+            case PROV_IPV6_DISABLED -> "disabled";
+            case PROV_IPV6_SLAAC -> "slaac";
+            case PROV_IPV6_LINKLOCAL -> "link-local";
+            default -> "unknown";
+        };
     }
 
     @Override
