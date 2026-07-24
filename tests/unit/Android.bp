@@ -33,7 +33,7 @@ java_defaults {
         "mockito-target-extended-minus-junit4",
         "net-tests-utils",
         "net-utils-framework-common",
-        "testables",
+        "testable-framework-libs",
         "truth",
     ],
     libs: [
