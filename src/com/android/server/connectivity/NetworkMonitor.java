@@ -596,7 +596,6 @@ public class NetworkMonitor extends StateMachine {
     private final boolean mReevaluateWhenResumeEnabled;
     private final boolean mAsyncPrivdnsResolutionEnabled;
     private final boolean mUseCapportDataInFallBackEnabled;
-    private final boolean mRedactVenueInfoUrl;
 
     // The validation metrics are accessed by individual probe threads, and by the StateMachine
     // thread. All accesses must be synchronized to make sure the StateMachine thread can see
@@ -739,8 +738,6 @@ public class NetworkMonitor extends StateMachine {
                 getHandler()::post,
                 result -> notifyPrivateDnsConfigResolved(result),  // Run inline on handler.
                 mValidationLogs);
-
-        mRedactVenueInfoUrl = mDependencies.networkMonitorRedactVenueInfoUrl();
     }
 
     /**
@@ -3855,13 +3852,6 @@ public class NetworkMonitor extends StateMachine {
         }
 
         /**
-         * Check whether to redact venue info URL in captive portal data.
-         */
-        public boolean networkMonitorRedactVenueInfoUrl() {
-            return Flags.networkMonitorRedactVenueInfoUrl();
-        }
-
-        /**
          * Check whether to enable DDR in NetworkMonitor.
          */
         public boolean networkMonitorDnsDdr() {
@@ -4254,7 +4244,7 @@ public class NetworkMonitor extends StateMachine {
         // remain valid.
         if (data == null) return;
         CaptivePortalData redactedData = data;
-        if (isPortalEvaluationResult && mRedactVenueInfoUrl) {
+        if (isPortalEvaluationResult) {
             redactedData = CaptivePortalDataUtils.redactVenueInfoUrl(data);
         }
         try {
