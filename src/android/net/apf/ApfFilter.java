@@ -2122,7 +2122,7 @@ public class ApfFilter {
             // When there is an IPv4 address, drop broadcast replies with a different target IPv4
             // address.
             gen.addLoad32intoR0(ARP_TARGET_IP_ADDRESS_OFFSET);
-            gen.addCountAndDropIfR0NotEquals(bytesToBEInt(mIPv4Address), DROPPED_ARP_OTHER_HOST);
+            gen.addCountAndDropIfR0NotEquals(getBEInt32(mIPv4Address), DROPPED_ARP_OTHER_HOST);
         }
         gen.addCountAndPass(PASSED_ARP_BROADCAST_REPLY);
 
@@ -2133,7 +2133,7 @@ public class ApfFilter {
             // When there is an IPv4 address, drop unicast/broadcast requests with a different
             // target IPv4 address.
             gen.addLoad32intoR0(ARP_TARGET_IP_ADDRESS_OFFSET);
-            gen.addCountAndDropIfR0NotEquals(bytesToBEInt(mIPv4Address), DROPPED_ARP_OTHER_HOST);
+            gen.addCountAndDropIfR0NotEquals(getBEInt32(mIPv4Address), DROPPED_ARP_OTHER_HOST);
 
             if (enableArpOffload()) {
                 ApfV6GeneratorBase<?> v6Gen = (ApfV6GeneratorBase<?>) gen;
@@ -4509,14 +4509,14 @@ public class ApfFilter {
                 || packet.length < length) {
             return false;
         }
-        if (getUint16(packet, ETH_ETHERTYPE_OFFSET) != ETH_P_ARP) return false;
+        if (getBEUInt16(packet, ETH_ETHERTYPE_OFFSET) != ETH_P_ARP) return false;
         for (int i = 0; i < ARP_IPV4_HEADER.length; i++) {
             if (packet[ARP_HEADER_OFFSET + i] != ARP_IPV4_HEADER[i]) return false;
         }
-        if (getUint16(packet, ARP_OPCODE_OFFSET) != ARP_OPCODE_REPLY) return false;
+        if (getBEUInt16(packet, ARP_OPCODE_OFFSET) != ARP_OPCODE_REPLY) return false;
 
-        final int spa = bytesToBEInt(packet, ARP_SOURCE_IP_ADDRESS_OFFSET);
-        final int tpa = bytesToBEInt(packet, ARP_TARGET_IP_ADDRESS_OFFSET);
+        final int spa = getBEInt32(packet, ARP_SOURCE_IP_ADDRESS_OFFSET);
+        final int tpa = getBEInt32(packet, ARP_TARGET_IP_ADDRESS_OFFSET);
         return spa != IPV4_ANY_HOST_ADDRESS && spa == tpa;
     }
 
@@ -5297,7 +5297,7 @@ public class ApfFilter {
     // TODO: move to android.net.NetworkUtils
     @VisibleForTesting
     public static int ipv4BroadcastAddress(byte[] addrBytes, int prefixLength) {
-        return bytesToBEInt(addrBytes) | (int) (Integer.toUnsignedLong(-1) >>> prefixLength);
+        return getBEInt32(addrBytes) | (int) (Integer.toUnsignedLong(-1) >>> prefixLength);
     }
 
     private static int uint8(byte b) {
@@ -5316,15 +5316,15 @@ public class ApfFilter {
         return uint8(buffer.get(position));
     }
 
-    private static int bytesToBEInt(byte[] bytes) {
-        return bytesToBEInt(bytes, 0);
+    private static int getBEInt32(byte[] bytes) {
+        return getBEInt32(bytes, 0);
     }
 
-    private static int getUint16(byte[] bytes, int position) {
+    private static int getBEUInt16(byte[] bytes, int position) {
         return (uint8(bytes[position]) << 8) | uint8(bytes[position + 1]);
     }
 
-    private static int bytesToBEInt(byte[] bytes, int position) {
+    private static int getBEInt32(byte[] bytes, int position) {
         return (uint8(bytes[position]) << 24)
                 | (uint8(bytes[position + 1]) << 16)
                 | (uint8(bytes[position + 2]) << 8)
