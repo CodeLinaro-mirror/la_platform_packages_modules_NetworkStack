@@ -234,6 +234,7 @@ import com.android.networkstack.util.NetworkStackUtils;
 import com.android.server.NetworkStackService.NetworkStackServiceManager;
 import com.android.testutils.CompatUtil;
 import com.android.testutils.ConnectivityDiagnosticsCollector;
+import com.android.testutils.ConnectivityModuleTest;
 import com.android.testutils.DevSdkIgnoreRule;
 import com.android.testutils.DevSdkIgnoreRule.IgnoreUpTo;
 import com.android.testutils.DevSdkIgnoreRunner;
@@ -5028,6 +5029,7 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
+    @ConnectivityModuleTest
     public void testDeprecatedGlobalUnicastAddress() throws Exception {
         ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
                 .withoutIPv4()
@@ -5035,25 +5037,51 @@ public abstract class IpClientIntegrationTestCommon {
         startIpClientProvisioning(config);
         doIpv6OnlyProvisioning();
 
-        // Send RA with PIO(0 preferred but valid lifetime) to deprecate the global IPv6 addresses.
-        // Check all of global IPv6 addresses will become deprecated, but still valid.
-        // NetworkStackUtils#isIPv6GUA() will return false for deprecated addresses, however, when
-        // checking if the DNS is still reachable, deprecated addresses are not acceptable, that
-        // results in the on-link DNS server gets lost from LinkProperties, and provisioning failure
-        // happened.
-        // TODO: update the logic of checking reachable on-link DNS server to accept the deprecated
-        // addresses, then onProvisioningFailure callback should never happen.
+        // Send RA with PIO (0 preferred but valid lifetime) to deprecate the global IPv6 addresses.
+        // All global IPv6 addresses will become deprecated, but still valid.
+        // NetworkStackUtils#isIPv6GUA() will return false for deprecated addresses. Per RFC 4862,
+        // the addresses remain valid and usable, so this must not cause a provisioning failure.
+        // Deprecation alone does not trigger an onLinkPropertiesChange callback: use after() to
+        // wait out the window and verify that onProvisioningFailure never fires.
         sendRouterAdvertisement(false /* waitForRs*/, (short) 1800 /* router lifetime */,
                 3600 /* valid */, 0 /* preferred */);
-        final ArgumentCaptor<LinkProperties> captor = ArgumentCaptor.forClass(LinkProperties.class);
-        verify(mCb, timeout(TEST_TIMEOUT_MS)).onProvisioningFailure(captor.capture());
-        final LinkProperties lp = captor.getValue();
-        assertNotNull(lp);
-        assertFalse(lp.hasGlobalIpv6Address());
-        assertEquals(3, lp.getLinkAddresses().size()); // IPv6 privacy, stable privacy, link-local
-        for (LinkAddress la : lp.getLinkAddresses()) {
-            assertFalse(NetworkStackUtils.isIPv6GUA(la));
-        }
+        verify(mCb, after(TEST_TIMEOUT_MS).never()).onProvisioningFailure(any());
+
+        // Deprecation alone does not trigger an onLinkPropertiesChange callback (see above).
+        // Send another RA that adds a second RDNSS server to flush an onLinkPropertiesChange
+        // callback carrying the current address state.
+        // Do not include a PIO, so the kernel does not touch the address lifetimes again.
+        final String secondDnsServer = "2001:4860:4860::8888";
+        final ByteBuffer rdnss = buildRdnssOption(3600 /* lifetime */,
+                IPV6_OFF_LINK_DNS_SERVER, secondDnsServer);
+        sendRouterAdvertisement(false /* waitForRs */, (short) 1800 /* router lifetime */, rdnss);
+
+        // The flushed LinkProperties must show that the deprecated addresses are all still
+        // present and still count as global IPv6 addresses (deprecated but valid), that they
+        // are no longer preferred (isIPv6GUA() returns false), and that the off-link DNS
+        // servers were kept because deprecated addresses now count as reachable sources.
+        verify(mCb, timeout(TEST_TIMEOUT_MS).atLeastOnce()).onLinkPropertiesChange(
+                argThat(newLp -> {
+                    // Match the LinkProperties update triggered by the second RA (containing
+                    // secondDnsServer).
+                    if (!newLp.getDnsServers().contains(ipv6Addr(secondDnsServer))) {
+                        return false;
+                    }
+                    // In that update, verify the original off-link DNS server was also retained.
+                    if (!newLp.getDnsServers().contains(ipv6Addr(IPV6_OFF_LINK_DNS_SERVER))) {
+                        return false;
+                    }
+                    if (!newLp.hasGlobalIpv6Address()) return false;
+                    // IPv6 privacy, stable privacy, link-local
+                    if (newLp.getLinkAddresses().size() != 3) return false;
+                    for (LinkAddress la : newLp.getLinkAddresses()) {
+                        if (NetworkStackUtils.isIPv6GUA(la)) return false;
+                    }
+                    return true;
+                }));
+
+        // The whole sequence must never have caused a provisioning failure.
+        verify(mCb, never()).onProvisioningFailure(any());
     }
 
     @Test
