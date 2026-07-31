@@ -17,12 +17,7 @@
     // but with other modules on different version(e.g. an older tethering module to verify
     // backwards compatibility of APIs).
     {
-      "name": "NetworkStackRootTests",
-      "options": [
-        {
-          "exclude-annotation": "com.android.testutils.ConnectivityModuleTest"
-        }
-      ]
+      "name": "NetworkStackRootTests"
     }
   ],
   "presubmit": [
@@ -67,12 +62,7 @@
     // but with other modules on different version(e.g. an older tethering module to verify
     // backwards compatibility of APIs).
     {
-      "name": "NetworkStackRootTests[CaptivePortalLoginGoogle.apk+NetworkStackGoogle.apk]",
-      "options": [
-        {
-          "exclude-annotation": "com.android.testutils.ConnectivityModuleTest"
-        }
-      ]
+      "name": "NetworkStackRootTests[CaptivePortalLoginGoogle.apk+NetworkStackGoogle.apk]"
     }
   ],
   "postsubmit": [
