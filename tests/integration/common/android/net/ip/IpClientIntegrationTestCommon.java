@@ -55,10 +55,12 @@ import static android.net.ip.IpReachabilityMonitor.NUD_MCAST_RESOLICIT_NUM;
 import static android.net.ip.IpReachabilityMonitor.nudEventTypeToInt;
 import static android.net.ipmemorystore.Status.SUCCESS;
 import static android.system.OsConstants.ETH_P_IPV6;
+import static android.system.OsConstants.IFA_F_DEPRECATED;
 import static android.system.OsConstants.IFA_F_TEMPORARY;
 import static android.system.OsConstants.IPPROTO_ICMPV6;
 import static android.system.OsConstants.IPPROTO_IPV6;
 import static android.system.OsConstants.IPPROTO_UDP;
+import static android.system.OsConstants.RT_SCOPE_UNIVERSE;
 
 import static com.android.net.module.util.Inet4AddressUtils.getBroadcastAddress;
 import static com.android.net.module.util.Inet4AddressUtils.getPrefixMaskAsInet4Address;
@@ -234,7 +236,6 @@ import com.android.networkstack.util.NetworkStackUtils;
 import com.android.server.NetworkStackService.NetworkStackServiceManager;
 import com.android.testutils.CompatUtil;
 import com.android.testutils.ConnectivityDiagnosticsCollector;
-import com.android.testutils.ConnectivityModuleTest;
 import com.android.testutils.DevSdkIgnoreRule;
 import com.android.testutils.DevSdkIgnoreRule.IgnoreUpTo;
 import com.android.testutils.DevSdkIgnoreRunner;
@@ -5029,8 +5030,17 @@ public abstract class IpClientIntegrationTestCommon {
     }
 
     @Test
-    @ConnectivityModuleTest
     public void testDeprecatedGlobalUnicastAddress() throws Exception {
+        // LinkProperties.hasGlobalIpv6Address() was updated recently to check for global valid
+        // IPv6 addresses instead of global preferred IPv6 addresses. If the underlying framework
+        // does not have this updated behavior (i.e. does not consider deprecated global IPv6
+        // addresses as global), skip this test.
+        final LinkProperties lpCheck = new LinkProperties();
+        lpCheck.addLinkAddress(new LinkAddress("2001:db8::1/64",
+                IFA_F_DEPRECATED, RT_SCOPE_UNIVERSE));
+        assumeTrue("LinkProperties.hasGlobalIpv6Address() does not consider deprecated addresses",
+                lpCheck.hasGlobalIpv6Address());
+
         ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
                 .withoutIPv4()
                 .build();
