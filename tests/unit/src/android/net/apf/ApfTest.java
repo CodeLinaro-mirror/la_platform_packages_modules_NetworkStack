@@ -1944,7 +1944,7 @@ public class ApfTest {
         byte[] packet = buildLargeRa();
         ApfFilter.Ra ra = apfFilter.new Ra(packet, packet.length);
         String expected = "RA fe80::1234:abcd -> ff02::1 1800s "
-                + "2001:db8:a::/64 600s/300s fd95:d1e:12::/64 86400s/43200s "
+                + "PIO 2001:db8:a::/64 600s/300s PIO fd95:d1e:12::/64 86400s/43200s "
                 + "DNS 7200s 2001:db8:1::1 2001:db8:1::2 "
                 + "RIO 1200s 64:ff9b::/96 RIO 2100s 2000::/3 "
                 + "RIO 2400s ::/0 RIO 1500s 2001:db8:c:d::/64 ";
