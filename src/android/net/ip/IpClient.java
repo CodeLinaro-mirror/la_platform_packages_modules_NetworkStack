@@ -2623,6 +2623,11 @@ public class IpClient extends StateMachine {
             delta = PROV_CHANGE_LOST_PROVISIONING;
         }
 
+        if (code == DisconnectCode.DC_PROVISIONING_TIMEOUT) {
+            logError("Provisioning failed (%s): wrong network configuration. DHCPv4 failed "
+                    + "and no usable IPv6 obtained before provisioning timeout expired", code);
+        }
+
         dispatchCallback(delta, newLp);
         if (delta == PROV_CHANGE_LOST_PROVISIONING) {
             transitionToStoppingState(code);
