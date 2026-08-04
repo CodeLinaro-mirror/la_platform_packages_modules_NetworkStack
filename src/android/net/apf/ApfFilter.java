@@ -4521,6 +4521,23 @@ public class ApfFilter {
     }
 
     /**
+     * Determine if a packet is an ICMPv6 Router Advertisement packet.
+     *
+     * @param packet the raw packet bytes.
+     * @param length the length of the packet.
+     * @return true if the packet is an ICMPv6 Router Advertisement, false otherwise.
+     */
+    @VisibleForTesting
+    public static boolean isRaPacket(@NonNull byte[] packet, int length) {
+        if (length < ICMP6_TYPE_OFFSET + 1 || packet.length < length) {
+            return false;
+        }
+        return getBEUInt16(packet, ETH_ETHERTYPE_OFFSET) == ETH_P_IPV6
+                && uint8(packet[IPV6_NEXT_HEADER_OFFSET]) == IPPROTO_ICMPV6
+                && uint8(packet[ICMP6_TYPE_OFFSET]) == ICMPV6_ROUTER_ADVERTISEMENT;
+    }
+
+    /**
      * Processes a raw packet received on the interface.
      * This method receives all packets captured by ConnectivityPacketTracker (which includes
      * ARP, DHCP, and IPv6 RS/RA/NS/NA packets). The implementation is expected to filter
