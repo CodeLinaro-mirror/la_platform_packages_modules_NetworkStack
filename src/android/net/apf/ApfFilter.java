@@ -1187,7 +1187,7 @@ public class ApfFilter {
             int length = getUint8(mPacket, offset + 2);
             long valid = getUint32(mPacket, offset + 4);
             long preferred = getUint32(mPacket, offset + 8);
-            sb.append(String.format("%s/%d %ds/%ds ", prefix, length, valid, preferred));
+            sb.append(String.format("PIO %s/%d %ds/%ds ", prefix, length, valid, preferred));
         }
 
         private void rdnssOptionToString(StringBuffer sb, int offset) {
