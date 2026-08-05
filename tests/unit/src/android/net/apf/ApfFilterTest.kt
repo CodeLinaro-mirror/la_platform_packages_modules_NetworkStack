@@ -8985,4 +8985,35 @@ class ApfFilterTest {
         // Truncated packet
         assertFalse(ApfFilter.isGarpReplyPacket(garpReply, 20))
     }
+
+    @Test
+    fun testIsRaPacket() {
+        // Scapy: Ether(dst="33:33:00:00:00:01", src="02:03:04:05:06:07", type=0x86dd) /
+        //        IPv6(src="fe80::1", dst="ff02::1", nh=58) /
+        //        ICMPv6ND_RA()
+        val raPacket = HexDump.hexStringToByteArray(
+            "33330000000102030405060786dd" +
+            "6000000000103afffe800000000000000000000000000001ff020000000000000000000000000001" +
+            "86000000400007080000000000000000"
+        )
+        assertTrue(ApfFilter.isRaPacket(raPacket, raPacket.size))
+
+        // Non-RA ICMPv6 packet (ICMPv6 type = 133 / 0x85)
+        val rsPacket = HexDump.hexStringToByteArray(
+            "33330000000202030405060786dd" +
+            "6000000000083afffe800000000000000000000000000001ff020000000000000000000000000002" +
+            "8500000000000000"
+        )
+        assertFalse(ApfFilter.isRaPacket(rsPacket, rsPacket.size))
+
+        // IPv4 packet
+        val ipPacket = HexDump.hexStringToByteArray(
+            "ffffffffffff0203040506070800" +
+            "00000000000000000000000000000000000000000000000000000000"
+        )
+        assertFalse(ApfFilter.isRaPacket(ipPacket, ipPacket.size))
+
+        // Truncated packet
+        assertFalse(ApfFilter.isRaPacket(raPacket, 54))
+    }
 }
