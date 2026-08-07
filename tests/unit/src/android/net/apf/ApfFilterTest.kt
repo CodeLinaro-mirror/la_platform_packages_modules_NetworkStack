@@ -127,7 +127,6 @@ import com.android.testutils.EtherPkt
 import com.android.testutils.Ip6Pkt
 import com.android.testutils.RaPkt
 import com.android.testutils.quitResources
-import com.android.testutils.tryTest
 import com.android.testutils.visibleOnHandlerThread
 import com.android.testutils.waitForIdle
 import com.google.common.truth.Truth.assertThat
@@ -513,8 +512,6 @@ class ApfFilterTest {
         HandlerThread("$TAG handler thread").apply { start() }
     }
     private val handler by lazy { Handler(handlerThread.looper) }
-    private lateinit var raReadSocket: FileDescriptor
-    private var raWriterSocket = FileDescriptor()
     private var mcastWriteSocket = FileDescriptor()
 
     @Before
@@ -535,9 +532,6 @@ class ApfFilterTest {
             }
         }.`when`(dependencies).onApfFilterCreated(any())
         doReturn(SystemClock.elapsedRealtime()).`when`(dependencies).elapsedRealtime()
-        raReadSocket = FileDescriptor()
-        Os.socketpair(AF_UNIX, SOCK_STREAM, 0, raWriterSocket, raReadSocket)
-        doReturn(raReadSocket).`when`(dependencies).createPacketReaderSocket(anyInt())
         val mcastReadSocket = FileDescriptor()
         Os.socketpair(AF_UNIX, SOCK_STREAM, 0, mcastWriteSocket, mcastReadSocket)
         doReturn(mcastReadSocket)
@@ -568,7 +562,6 @@ class ApfFilterTest {
 
     @After
     fun tearDown() {
-        IoUtils.closeQuietly(raWriterSocket)
         IoUtils.closeQuietly(mcastWriteSocket)
         shutdownApfFilters()
         handler.waitForIdle(TIMEOUT_MS)
@@ -4394,7 +4387,7 @@ class ApfFilterTest {
             2a0079e12e003f010000000000000000
         """.replace("\\s+".toRegex(), "").trim()
         val ra1Bytes = HexDump.hexStringToByteArray(ra1)
-        Os.write(raWriterSocket, ra1Bytes, 0, ra1Bytes.size)
+        apfFilter.processRawPacket(ra1Bytes, ra1Bytes.size)
 
         program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
 
@@ -4438,7 +4431,7 @@ class ApfFilterTest {
             101AEBCB5DBD73DA3E2806D192AD1DCFDDE15A1FB7CB0706412244283C86C8297229037AF0D1505
         """.replace("\\s+".toRegex(), "").trim()
         val ra1Bytes = HexDump.hexStringToByteArray(ra1)
-        Os.write(raWriterSocket, ra1Bytes, 0, ra1Bytes.size)
+        apfFilter.processRawPacket(ra1Bytes, ra1Bytes.size)
 
         program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
 
@@ -5969,12 +5962,10 @@ class ApfFilterTest {
         addedReplyOffloadInfos: List<FromU<OffloadServiceInfo>> = offloadQueryOffloadInfos,
         removedReplyOffloadInfos: List<FromU<OffloadServiceInfo>> = listOf(),
         addedFilterReplyOffloadInfos: List<FromU<OffloadServiceInfo>> = listOf(),
-        raReaderSocket: FileDescriptor = raReadSocket,
         ifParams: InterfaceParams = loIfParams,
     ): Pair<ApfFilter, ByteArray> {
         val localNsdManager = mock(NsdManager::class.java)
         doReturn(localNsdManager).`when`(context).getSystemService(NsdManager::class.java)
-        doReturn(raReaderSocket).`when`(dependencies).createPacketReaderSocket(anyInt())
         val apfConfig = getDefaultConfig().apply {
             apfRamSize = apfRam
             if (mcFilter) multicastFilter = true
@@ -7893,7 +7884,7 @@ class ApfFilterTest {
             a018000000000000101f434f06452fe
         """.replace("\\s+".toRegex(), "").trim()
         val raBytes = HexDump.hexStringToByteArray(ra)
-        Os.write(raWriterSocket, raBytes, 0, raBytes.size)
+        apfFilter.processRawPacket(raBytes, raBytes.size)
 
         program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
         ApfTestHelpers.verifyProgramRun(
@@ -7956,7 +7947,6 @@ class ApfFilterTest {
                 tvRemoteOffloadInfo,
                 manySubtypeOffloadInfo
             ),
-            raReaderSocket = FileDescriptor(),
         )
 
         val apfRam = apfFilterForEstimation.overEstimatedProgramSize + counterTotalSize
@@ -8033,7 +8023,7 @@ class ApfFilterTest {
             a018000000000000101f434f06452fe
         """.replace("\\s+".toRegex(), "").trim()
         val raBytes = HexDump.hexStringToByteArray(ra)
-        Os.write(raWriterSocket, raBytes, 0, raBytes.size)
+        apfFilter.processRawPacket(raBytes, raBytes.size)
 
         val program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
         assertThat(program.size).isLessThan(apfRam + 1)
@@ -8506,10 +8496,6 @@ class ApfFilterTest {
     ): Pair<ByteArray, Long> {
         val localNsdManager = mock(NsdManager::class.java)
         doReturn(localNsdManager).`when`(context).getSystemService(NsdManager::class.java)
-        val localRaWriterSocket = FileDescriptor()
-        val localRaReaderSocket = FileDescriptor()
-        Os.socketpair(AF_UNIX, SOCK_STREAM, 0, localRaWriterSocket, localRaReaderSocket)
-        doReturn(localRaReaderSocket).`when`(dependencies).createPacketReaderSocket(anyInt())
         var program = byteArrayOf(0)
         var generationTime = 0L
         val ipv4McastAddrs = listOf(
@@ -8529,91 +8515,87 @@ class ApfFilterTest {
         )
         // mock IPv6 multicast address from /proc/net/igmp6
         doReturn(ipv6McastAddrs).`when`(dependencies).getIPv6MulticastAddresses(any())
-        tryTest {
-            val apfConfig = getDefaultConfig()
-            apfConfig.apfRamSize = apfRamSize
-            apfConfig.apfVersionSupported = apfVersion
-            apfConfig.multicastFilter = true
-            apfConfig.handleArpOffload = true
-            apfConfig.handleNdOffload = true
-            apfConfig.handleIgmpOffload = true
-            apfConfig.handleMldOffload = true
-            apfConfig.handleIpv4PingOffload = true
-            apfConfig.handleIpv6PingOffload = true
-            apfConfig.handleMdnsOffload = true
-            val apfFilter = getApfFilter(apfConfig, loIfParams)
-            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 2)
+        val apfConfig = getDefaultConfig()
+        apfConfig.apfRamSize = apfRamSize
+        apfConfig.apfVersionSupported = apfVersion
+        apfConfig.multicastFilter = true
+        apfConfig.handleArpOffload = true
+        apfConfig.handleNdOffload = true
+        apfConfig.handleIgmpOffload = true
+        apfConfig.handleMldOffload = true
+        apfConfig.handleIpv4PingOffload = true
+        apfConfig.handleIpv6PingOffload = true
+        apfConfig.handleMdnsOffload = true
+        val apfFilter = getApfFilter(apfConfig, loIfParams)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 2)
 
-            val srcAddr = byteArrayOf(10, 0, 0, 5)
-            val dstAddr = byteArrayOf(10, 0, 0, 6)
-            val srcPort = 1024
-            val dstPort = 4500
-            val parcel = NattKeepalivePacketDataParcelable()
-            parcel.srcAddress = InetAddress.getByAddress(srcAddr).address
-            parcel.srcPort = srcPort
-            parcel.dstAddress = InetAddress.getByAddress(dstAddr).address
-            parcel.dstPort = dstPort
-            apfFilter.addNattKeepalivePacketFilter(1, parcel)
-            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        val srcAddr = byteArrayOf(10, 0, 0, 5)
+        val dstAddr = byteArrayOf(10, 0, 0, 6)
+        val srcPort = 1024
+        val dstPort = 4500
+        val parcel = NattKeepalivePacketDataParcelable()
+        parcel.srcAddress = InetAddress.getByAddress(srcAddr).address
+        parcel.srcPort = srcPort
+        parcel.dstAddress = InetAddress.getByAddress(dstAddr).address
+        parcel.dstPort = dstPort
+        apfFilter.addNattKeepalivePacketFilter(1, parcel)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
 
-            val captor = ArgumentCaptor.forClass(OffloadEngine::class.java)
-            verify(localNsdManager).registerOffloadEngine(
-                eq(loIfParams.name),
-                anyLong(),
-                anyLong(),
-                any(),
-                captor.capture()
-            )
-            val offloadEngine = captor.value
+        val captor = ArgumentCaptor.forClass(OffloadEngine::class.java)
+        verify(localNsdManager).registerOffloadEngine(
+            eq(loIfParams.name),
+            anyLong(),
+            anyLong(),
+            any(),
+            captor.capture()
+        )
+        val offloadEngine = captor.value
 
-            val lp = LinkProperties()
-            val ipv4LinkAddress = LinkAddress(InetAddress.getByAddress(hostIpv4Address), 24)
-            lp.addLinkAddress(ipv4LinkAddress)
-            val ipv6LinkAddress = LinkAddress(hostLinkLocalIpv6Address, 64)
-            lp.addLinkAddress(ipv6LinkAddress)
-            for (addr in hostIpv6Addresses) {
-                lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(addr), 64))
-            }
-            apfFilter.setLinkProperties(lp)
-            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-
-            visibleOnHandlerThread(handler) {
-                offloadEngine.onOffloadServiceUpdated(castOffloadInfo.value)
-                offloadEngine.onOffloadServiceUpdated(tvRemoteOffloadInfo.value)
-                offloadEngine.onOffloadServiceUpdated(airplayOffloadInfo.value)
-                offloadEngine.onOffloadServiceUpdated(raopOffloadInfo.value)
-            }
-
-            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 4)
-
-            val ra1Bytes = run {
-                val eth = EtherPkt(src = "f4:34:f0:64:52:fe", dst = "33:33:00:00:00:01")
-                val ip6 = Ip6Pkt(src = "fe80::1cb6:b5bc:353b:7cfd", dst = "ff02::1")
-                val ra = RaPkt(lft = 0)
-                ra.addPioOption("fdee:d0c4:7546::/64", valid = 1800, preferred = 1800, flags = "la")
-                ra.addRioOption(prefix = "fd0c:8be6:43ee::/64")
-                ra.addSllaOption("f4:34:f0:64:52:fe")
-                (eth / ip6 / ra).build()
-            }
-            Os.write(localRaWriterSocket, ra1Bytes, 0, ra1Bytes.size)
-            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-
-            val ra2Bytes = run {
-                val eth = EtherPkt(src = "e8:9f:80:66:60:bc", dst = "f2:9c:70:2c:39:5a")
-                val ip6 = Ip6Pkt(src = "fe80::2", dst = "ff02::1")
-                val ra = RaPkt(lft = 360, retransTimer = 360)
-                        .addPioOption(prefix = "2002:db8::/64", flags = "LA")
-                        .addRioOption(prefix = "2002:db8:cafe::/48")
-                (eth / ip6 / ra).build()
-            }
-            val beforeNs = SystemClock.elapsedRealtimeNanos()
-            Os.write(localRaWriterSocket, ra2Bytes, 0, ra2Bytes.size)
-            program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-            val afterNs = SystemClock.elapsedRealtimeNanos()
-            generationTime = (afterNs - beforeNs) / 1000000
-        } cleanup {
-            IoUtils.closeQuietly(localRaWriterSocket)
+        val lp = LinkProperties()
+        val ipv4LinkAddress = LinkAddress(InetAddress.getByAddress(hostIpv4Address), 24)
+        lp.addLinkAddress(ipv4LinkAddress)
+        val ipv6LinkAddress = LinkAddress(hostLinkLocalIpv6Address, 64)
+        lp.addLinkAddress(ipv6LinkAddress)
+        for (addr in hostIpv6Addresses) {
+            lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(addr), 64))
         }
+        apfFilter.setLinkProperties(lp)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+
+        visibleOnHandlerThread(handler) {
+            offloadEngine.onOffloadServiceUpdated(castOffloadInfo.value)
+            offloadEngine.onOffloadServiceUpdated(tvRemoteOffloadInfo.value)
+            offloadEngine.onOffloadServiceUpdated(airplayOffloadInfo.value)
+            offloadEngine.onOffloadServiceUpdated(raopOffloadInfo.value)
+        }
+
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 4)
+
+        val ra1Bytes = run {
+            val eth = EtherPkt(src = "f4:34:f0:64:52:fe", dst = "33:33:00:00:00:01")
+            val ip6 = Ip6Pkt(src = "fe80::1cb6:b5bc:353b:7cfd", dst = "ff02::1")
+            val ra = RaPkt(lft = 0)
+            ra.addPioOption("fdee:d0c4:7546::/64", valid = 1800, preferred = 1800, flags = "la")
+            ra.addRioOption(prefix = "fd0c:8be6:43ee::/64")
+            ra.addSllaOption("f4:34:f0:64:52:fe")
+            (eth / ip6 / ra).build()
+        }
+        apfFilter.processRawPacket(ra1Bytes, ra1Bytes.size)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+
+        val ra2Bytes = run {
+            val eth = EtherPkt(src = "e8:9f:80:66:60:bc", dst = "f2:9c:70:2c:39:5a")
+            val ip6 = Ip6Pkt(src = "fe80::2", dst = "ff02::1")
+            val ra = RaPkt(lft = 360, retransTimer = 360)
+                    .addPioOption(prefix = "2002:db8::/64", flags = "LA")
+                    .addRioOption(prefix = "2002:db8:cafe::/48")
+            (eth / ip6 / ra).build()
+        }
+        val beforeNs = SystemClock.elapsedRealtimeNanos()
+        apfFilter.processRawPacket(ra2Bytes, ra2Bytes.size)
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        val afterNs = SystemClock.elapsedRealtimeNanos()
+        generationTime = (afterNs - beforeNs) / 1000000
         return Pair(program, generationTime)
     }
 
@@ -8653,93 +8635,85 @@ class ApfFilterTest {
         apfRamSize: Int = 8192,
         apfVersion: Int = apfInterpreterVersion
     ): Pair<ByteArray, Long> {
-        val localRaWriterSocket = FileDescriptor()
-        val localRaReaderSocket = FileDescriptor()
-        Os.socketpair(AF_UNIX, SOCK_STREAM, 0, localRaWriterSocket, localRaReaderSocket)
-        doReturn(localRaReaderSocket).`when`(dependencies).createPacketReaderSocket(anyInt())
         var program = byteArrayOf(0)
         var generationTime = 0L
-        tryTest {
-            val ipv4McastAddrs = listOf(
-                InetAddress.getByName("224.0.0.1") as Inet4Address,
-                InetAddress.getByName("224.0.0.251") as Inet4Address,
-                InetAddress.getByName("239.255.255.250") as Inet4Address
-            )
-            doReturn(ipv4McastAddrs).`when`(dependencies).getIPv4MulticastAddresses(any())
-            val ipv6McastAddrs = listOf(
-                InetAddress.getByName("ff02::1:ff11:33e1") as Inet6Address,
-                InetAddress.getByName("ff02::1:ff11:33e2") as Inet6Address,
-                InetAddress.getByName("ff02::fb") as Inet6Address,
-                InetAddress.getByName("ff02::c") as Inet6Address,
-                InetAddress.getByName("ff05::c") as Inet6Address,
-                InetAddress.getByName("ff02::1") as Inet6Address,
-                InetAddress.getByName("ff01::1") as Inet6Address,
-            )
-            // mock IPv6 multicast address from /proc/net/igmp6
-            doReturn(ipv6McastAddrs).`when`(dependencies).getIPv6MulticastAddresses(any())
-            val apfConfig = getDefaultConfig()
-            apfConfig.apfRamSize = apfRamSize
-            apfConfig.apfVersionSupported = apfVersion
-            apfConfig.multicastFilter = true
-            apfConfig.handleArpOffload = false
-            apfConfig.handleNdOffload = false
-            apfConfig.handleIgmpOffload = false
-            apfConfig.handleMldOffload = false
-            apfConfig.handleIpv4PingOffload = false
-            apfConfig.handleIpv6PingOffload = false
-            apfConfig.handleMdnsOffload = false
-            val apfFilter = getApfFilter(apfConfig)
-            if (apfVersion > 2) {
-                ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 2)
-            } else {
-                // If the APF version is less than 3, only one program will be installed because
-                // APFv2 lacks counter support, and therefore, counter region cleanup is unnecessary
-                ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-            }
-
-            val lp = LinkProperties()
-            val ipv4LinkAddress = LinkAddress(InetAddress.getByAddress(hostIpv4Address), 24)
-            lp.addLinkAddress(ipv4LinkAddress)
-            val ipv6LinkAddress = LinkAddress(hostLinkLocalIpv6Address, 64)
-            lp.addLinkAddress(ipv6LinkAddress)
-            for (addr in hostIpv6Addresses) {
-                lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(addr), 64))
-            }
-            apfFilter.setLinkProperties(lp)
+        val ipv4McastAddrs = listOf(
+            InetAddress.getByName("224.0.0.1") as Inet4Address,
+            InetAddress.getByName("224.0.0.251") as Inet4Address,
+            InetAddress.getByName("239.255.255.250") as Inet4Address
+        )
+        doReturn(ipv4McastAddrs).`when`(dependencies).getIPv4MulticastAddresses(any())
+        val ipv6McastAddrs = listOf(
+            InetAddress.getByName("ff02::1:ff11:33e1") as Inet6Address,
+            InetAddress.getByName("ff02::1:ff11:33e2") as Inet6Address,
+            InetAddress.getByName("ff02::fb") as Inet6Address,
+            InetAddress.getByName("ff02::c") as Inet6Address,
+            InetAddress.getByName("ff05::c") as Inet6Address,
+            InetAddress.getByName("ff02::1") as Inet6Address,
+            InetAddress.getByName("ff01::1") as Inet6Address,
+        )
+        // mock IPv6 multicast address from /proc/net/igmp6
+        doReturn(ipv6McastAddrs).`when`(dependencies).getIPv6MulticastAddresses(any())
+        val apfConfig = getDefaultConfig()
+        apfConfig.apfRamSize = apfRamSize
+        apfConfig.apfVersionSupported = apfVersion
+        apfConfig.multicastFilter = true
+        apfConfig.handleArpOffload = false
+        apfConfig.handleNdOffload = false
+        apfConfig.handleIgmpOffload = false
+        apfConfig.handleMldOffload = false
+        apfConfig.handleIpv4PingOffload = false
+        apfConfig.handleIpv6PingOffload = false
+        apfConfig.handleMdnsOffload = false
+        val apfFilter = getApfFilter(apfConfig)
+        if (apfVersion > 2) {
+            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 2)
+        } else {
+            // If the APF version is less than 3, only one program will be installed because
+            // APFv2 lacks counter support, and therefore, counter region cleanup is unnecessary
             ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-
-            val ra1 = """
-                 333300000001f434f06452fe86dd60010c0000503afffe800000000000001cb6b5bc353b7cfdff0
-                 2000000000000000000000000000186000fab000000000000000000000000030440c00000070800
-                 00070800000000fdeed0c47546534400000000000000001802400000000708fd0c8be643ee00001
-                 a018000000000000101f434f06452fe
-             """.replace("\\s+".toRegex(), "").trim()
-            val ra1Bytes = HexDump.hexStringToByteArray(ra1)
-            Os.write(localRaWriterSocket, ra1Bytes, 0, ra1Bytes.size)
-            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-
-            // Using scapy to generate packet:
-            // eth = Ether(src="E8:9F:80:66:60:BC", dst="f2:9c:70:2c:39:5a")
-            // ip6 = IPv6(src="fe80::2", dst="ff02::1")
-            // icmpra = ICMPv6ND_RA(routerlifetime=360, retranstimer=360)
-            // pio1 = ICMPv6NDOptPrefixInfo(prefixlen=64, prefix="2002:db8::")
-            // rio = ICMPv6NDOptRouteInfo(prefix="2002:db8:cafe::")
-            // ra = eth/ip6/icmpra/pio1/rio
-            val ra2 = """
-                f29c702c395ae89f806660bc86dd6000000000483afffe800000000000000000000000000002ff0
-                200000000000000000000000000018600f6e3000801680000000000000168030440c0ffffffffff
-                ffffff0000000020020db800000000000000000000000018030000ffffffff20020db8cafe00000
-                000000000000000
-            """.replace("\\s+".toRegex(), "").trim()
-            val ra2Bytes = HexDump.hexStringToByteArray(ra2)
-            val beforeNs = SystemClock.elapsedRealtimeNanos()
-            Os.write(localRaWriterSocket, ra2Bytes, 0, ra2Bytes.size)
-            program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-            val afterNs = SystemClock.elapsedRealtimeNanos()
-            generationTime = (afterNs - beforeNs) / 1000000
-        } cleanup {
-            IoUtils.closeQuietly(localRaWriterSocket)
         }
+
+        val lp = LinkProperties()
+        val ipv4LinkAddress = LinkAddress(InetAddress.getByAddress(hostIpv4Address), 24)
+        lp.addLinkAddress(ipv4LinkAddress)
+        val ipv6LinkAddress = LinkAddress(hostLinkLocalIpv6Address, 64)
+        lp.addLinkAddress(ipv6LinkAddress)
+        for (addr in hostIpv6Addresses) {
+            lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(addr), 64))
+        }
+        apfFilter.setLinkProperties(lp)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+
+        val ra1 = """
+             333300000001f434f06452fe86dd60010c0000503afffe800000000000001cb6b5bc353b7cfdff0
+             2000000000000000000000000000186000fab000000000000000000000000030440c00000070800
+             00070800000000fdeed0c47546534400000000000000001802400000000708fd0c8be643ee00001
+             a018000000000000101f434f06452fe
+         """.replace("\\s+".toRegex(), "").trim()
+        val ra1Bytes = HexDump.hexStringToByteArray(ra1)
+        apfFilter.processRawPacket(ra1Bytes, ra1Bytes.size)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+
+        // Using scapy to generate packet:
+        // eth = Ether(src="E8:9F:80:66:60:BC", dst="f2:9c:70:2c:39:5a")
+        // ip6 = IPv6(src="fe80::2", dst="ff02::1")
+        // icmpra = ICMPv6ND_RA(routerlifetime=360, retranstimer=360)
+        // pio1 = ICMPv6NDOptPrefixInfo(prefixlen=64, prefix="2002:db8::")
+        // rio = ICMPv6NDOptRouteInfo(prefix="2002:db8:cafe::")
+        // ra = eth/ip6/icmpra/pio1/rio
+        val ra2 = """
+            f29c702c395ae89f806660bc86dd6000000000483afffe800000000000000000000000000002ff0
+            200000000000000000000000000018600f6e3000801680000000000000168030440c0ffffffffff
+            ffffff0000000020020db800000000000000000000000018030000ffffffff20020db8cafe00000
+            000000000000000
+        """.replace("\\s+".toRegex(), "").trim()
+        val ra2Bytes = HexDump.hexStringToByteArray(ra2)
+        val beforeNs = SystemClock.elapsedRealtimeNanos()
+        apfFilter.processRawPacket(ra2Bytes, ra2Bytes.size)
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        val afterNs = SystemClock.elapsedRealtimeNanos()
+        generationTime = (afterNs - beforeNs) / 1000000
         return Pair(program, generationTime)
     }
 
@@ -8821,59 +8795,51 @@ class ApfFilterTest {
     private fun getProgramForRaSizeEstimation(
         apfRamSize: Int,
     ): Pair<Int, ByteArray> {
-        val localRaWriterSocket = FileDescriptor()
-        val localRaReaderSocket = FileDescriptor()
-        Os.socketpair(AF_UNIX, SOCK_STREAM, 0, localRaWriterSocket, localRaReaderSocket)
-        doReturn(localRaReaderSocket).`when`(dependencies).createPacketReaderSocket(anyInt())
         var overEstimatedProgramSize = 0
         var program = byteArrayOf(0)
-        tryTest {
-            val apfConfig = getDefaultConfig()
-            apfConfig.apfRamSize = apfRamSize
-            val apfFilter = getApfFilter(apfConfig)
-            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 2)
+        val apfConfig = getDefaultConfig()
+        apfConfig.apfRamSize = apfRamSize
+        val apfFilter = getApfFilter(apfConfig)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 2)
 
-            val lp = LinkProperties()
-            val ipv4LinkAddress = LinkAddress(InetAddress.getByAddress(hostIpv4Address), 24)
-            lp.addLinkAddress(ipv4LinkAddress)
-            val ipv6LinkAddress = LinkAddress(hostLinkLocalIpv6Address, 64)
-            lp.addLinkAddress(ipv6LinkAddress)
-            for (addr in hostIpv6Addresses) {
-                lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(addr), 64))
-            }
-            apfFilter.setLinkProperties(lp)
-            program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-
-            val ra1 = """
-                333300000001f434f06452fe86dd60010c0000503afffe800000000000001cb6b5bc353b7cfdff0
-                2000000000000000000000000000186000fab000000000000000000000000030440c00000070800
-                00070800000000fdeed0c47546534400000000000000001802400000000708fd0c8be643ee00001
-                a018000000000000101f434f06452fe
-            """.replace("\\s+".toRegex(), "").trim()
-            val ra1Bytes = HexDump.hexStringToByteArray(ra1)
-            Os.write(localRaWriterSocket, ra1Bytes, 0, ra1Bytes.size)
-            ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-
-            // Using scapy to generate packet:
-            // eth = Ether(src="E8:9F:80:66:60:BC", dst="f2:9c:70:2c:39:5a")
-            // ip6 = IPv6(src="fe80::2", dst="ff02::1")
-            // icmpra = ICMPv6ND_RA(routerlifetime=360, retranstimer=360)
-            // pio1 = ICMPv6NDOptPrefixInfo(prefixlen=64, prefix="2002:db8::")
-            // rio = ICMPv6NDOptRouteInfo(prefix="2002:db8:cafe::")
-            // ra = eth/ip6/icmpra/pio1/rio
-            val ra2 = """
-                f29c702c395ae89f806660bc86dd6000000000483afffe800000000000000000000000000002ff0
-                200000000000000000000000000018600f6e3000801680000000000000168030440c0ffffffffff
-                ffffff0000000020020db800000000000000000000000018030000ffffffff20020db8cafe00000
-                000000000000000
-            """.replace("\\s+".toRegex(), "").trim()
-            val ra2Bytes = HexDump.hexStringToByteArray(ra2)
-            Os.write(localRaWriterSocket, ra2Bytes, 0, ra2Bytes.size)
-            program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-            overEstimatedProgramSize = apfFilter.overEstimatedProgramSize
-        } cleanup {
-            IoUtils.closeQuietly(localRaWriterSocket)
+        val lp = LinkProperties()
+        val ipv4LinkAddress = LinkAddress(InetAddress.getByAddress(hostIpv4Address), 24)
+        lp.addLinkAddress(ipv4LinkAddress)
+        val ipv6LinkAddress = LinkAddress(hostLinkLocalIpv6Address, 64)
+        lp.addLinkAddress(ipv6LinkAddress)
+        for (addr in hostIpv6Addresses) {
+            lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(addr), 64))
         }
+        apfFilter.setLinkProperties(lp)
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+
+        val ra1 = """
+            333300000001f434f06452fe86dd60010c0000503afffe800000000000001cb6b5bc353b7cfdff0
+            2000000000000000000000000000186000fab000000000000000000000000030440c00000070800
+            00070800000000fdeed0c47546534400000000000000001802400000000708fd0c8be643ee00001
+            a018000000000000101f434f06452fe
+        """.replace("\\s+".toRegex(), "").trim()
+        val ra1Bytes = HexDump.hexStringToByteArray(ra1)
+        apfFilter.processRawPacket(ra1Bytes, ra1Bytes.size)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+
+        // Using scapy to generate packet:
+        // eth = Ether(src="E8:9F:80:66:60:BC", dst="f2:9c:70:2c:39:5a")
+        // ip6 = IPv6(src="fe80::2", dst="ff02::1")
+        // icmpra = ICMPv6ND_RA(routerlifetime=360, retranstimer=360)
+        // pio1 = ICMPv6NDOptPrefixInfo(prefixlen=64, prefix="2002:db8::")
+        // rio = ICMPv6NDOptRouteInfo(prefix="2002:db8:cafe::")
+        // ra = eth/ip6/icmpra/pio1/rio
+        val ra2 = """
+            f29c702c395ae89f806660bc86dd6000000000483afffe800000000000000000000000000002ff0
+            200000000000000000000000000018600f6e3000801680000000000000168030440c0ffffffffff
+            ffffff0000000020020db800000000000000000000000018030000ffffffff20020db8cafe00000
+            000000000000000
+        """.replace("\\s+".toRegex(), "").trim()
+        val ra2Bytes = HexDump.hexStringToByteArray(ra2)
+        apfFilter.processRawPacket(ra2Bytes, ra2Bytes.size)
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        overEstimatedProgramSize = apfFilter.overEstimatedProgramSize
         return Pair(overEstimatedProgramSize, program)
     }
 
