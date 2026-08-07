@@ -221,7 +221,6 @@ import static android.system.OsConstants.IPPROTO_ICMP;
 import static android.system.OsConstants.IPPROTO_ICMPV6;
 import static android.system.OsConstants.IPPROTO_TCP;
 import static android.system.OsConstants.IPPROTO_UDP;
-import static android.system.OsConstants.SOCK_CLOEXEC;
 import static android.system.OsConstants.SOCK_NONBLOCK;
 import static android.system.OsConstants.SOCK_RAW;
 
@@ -296,7 +295,6 @@ import com.android.net.module.util.CollectionUtils;
 import com.android.net.module.util.ConnectivityUtils;
 import com.android.net.module.util.InterfaceParams;
 import com.android.net.module.util.LinkPropertiesUtils;
-import com.android.net.module.util.PacketReader;
 import com.android.net.module.util.ProcfsParsingUtils;
 import com.android.networkstack.metrics.ApfSessionInfoMetrics;
 import com.android.networkstack.metrics.IpClientRaInfoMetrics;
@@ -308,7 +306,6 @@ import java.io.FileDescriptor;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
-import java.net.SocketAddress;
 import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.nio.BufferUnderflowException;
@@ -372,26 +369,6 @@ public class ApfFilter {
         public boolean skipMdnsRecordWithoutPriority;
     }
 
-    private class RaPacketReader extends PacketReader {
-        private static final int RECEIVE_BUFFER_SIZE = 1514;
-        private final int mIfIndex;
-
-        RaPacketReader(Handler handler, int ifIndex) {
-            super(handler, RECEIVE_BUFFER_SIZE);
-            mIfIndex = ifIndex;
-        }
-
-        @Override
-        protected FileDescriptor createFd() {
-            return mDependencies.createPacketReaderSocket(mIfIndex);
-        }
-
-        @Override
-        protected void handlePacket(byte[] recvbuf, int length) {
-            processRa(recvbuf, length);
-        }
-    }
-
     private static final String TAG = "ApfFilter";
 
     private final int mApfRamSize;
@@ -406,7 +383,6 @@ public class ApfFilter {
     @VisibleForTesting
     @NonNull
     public final byte[] mHardwareAddress;
-    private final RaPacketReader mRaPacketReader;
     private final Handler mHandler;
     private boolean mMulticastFilter;
     private boolean mInDozeMode;
@@ -661,12 +637,6 @@ public class ApfFilter {
         // Install basic filters
         installNewProgram();
 
-        mRaPacketReader = new RaPacketReader(mHandler, mInterfaceParams.index);
-        // The class constructor must be called from the IpClient's handler thread
-        if (!mRaPacketReader.start()) {
-            Log.wtf(TAG, "Failed to start RaPacketReader");
-        }
-
         mMulticastReportMonitor = createMulticastReportMonitor();
         if (mMulticastReportMonitor != null) {
             mMulticastReportMonitor.start();
@@ -733,24 +703,6 @@ public class ApfFilter {
         private final Context mContext;
         public Dependencies(final Context context) {
             mContext = context;
-        }
-
-        /**
-         * Create a socket to read RAs.
-         */
-        @Nullable
-        public FileDescriptor createPacketReaderSocket(int ifIndex) {
-            FileDescriptor socket;
-            try {
-                socket = Os.socket(AF_PACKET, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-                NetworkStackUtils.attachRaFilter(socket);
-                SocketAddress addr = makePacketSocketAddress(ETH_P_IPV6, ifIndex);
-                Os.bind(socket, addr);
-            } catch (SocketException | ErrnoException e) {
-                Log.wtf(TAG, "Error starting filter", e);
-                return null;
-            }
-            return socket;
         }
 
         /**
@@ -4547,6 +4499,10 @@ public class ApfFilter {
      * @param length the length of the packet.
      */
     public void processRawPacket(byte[] packet, int length) {
+        if (isRaPacket(packet, length)) {
+            processRa(packet, length);
+            return;
+        }
     }
 
     /**
@@ -4754,7 +4710,6 @@ public class ApfFilter {
     public void shutdown() {
         collectAndSendMetrics();
         // The shutdown() must be called from the IpClient's handler thread
-        mRaPacketReader.stop();
         mRas.clear();
         mDependencies.removeBroadcastReceiver(mDeviceIdleReceiver);
         if (SdkLevel.isAtLeastV() && mLowPowerStandbyPortsSubscriber != null) {
