@@ -77,7 +77,7 @@ public class Dhcp6Client extends StateMachine {
     public static final int DHCP6_PD_PREFIX_EXPIRED = 2;
 
     // Notification from DHCPv6 state machine before quitting
-    public static final int CMD_ON_QUIT = PUBLIC_BASE + 4;
+    public static final int CMD_ON_QUIT = PUBLIC_BASE + 5;
 
     private static final int[] ALLOWED_MESSAGES_TO_CONTROLLER = new int[] {
             CMD_DHCP6_RESULT,
