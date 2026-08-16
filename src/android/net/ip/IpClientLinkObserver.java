@@ -258,7 +258,7 @@ public class IpClientLinkObserver {
     public void shutdown() {
         mHandler.post(() -> {
             mNetlinkMonitor.stop();
-            mDhcp6PdPreferredPrefixes.clear();
+            clearLinkProperties();
         });
     }
 
@@ -356,6 +356,8 @@ public class IpClientLinkObserver {
         mDnsServerRepository = new DnsServerRepository(mConfig.minRdnssLifetime);
         cancelPref64Alarm();
         mAlarmManager.cancel(mExpireDhcp6PdPreferredPrefixAlarm);
+        mDhcp6PdPreferredPrefixes.clear();
+        mInet6Flags = 0;
         mLinkProperties.clear();
         mLinkProperties.setInterfaceName(mInterfaceName);
     }

@@ -108,8 +108,10 @@ import android.system.OsConstants;
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.net.module.util.HexDump;
 import com.android.net.module.util.InterfaceParams;
 import com.android.net.module.util.netlink.NduseroptMessage;
+import com.android.net.module.util.netlink.NetlinkMessage;
 import com.android.net.module.util.netlink.RtNetlinkAddressMessage;
 import com.android.net.module.util.netlink.RtNetlinkLinkMessage;
 import com.android.net.module.util.netlink.RtNetlinkPrefixMessage;
@@ -143,6 +145,7 @@ import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -175,6 +178,7 @@ public class IpClientTest {
     private static final String TEST_BSSID2 = "00:1A:11:22:33:44";
     private static final byte TEST_PIO_FLAGS_P_UNSET = (byte) 0xC0; // L=1,A=1,R=0,P=0
     private static final byte TEST_PIO_FLAGS_P_SET = (byte) 0xD0; // L=1,A=1,R=0,P=1
+    private static final int IF_RA_MANAGED = 0x40;
 
     private static final String TEST_GLOBAL_ADDRESS = "1234:4321::548d:2db2:4fcf:ef75/64";
     private static final String[] TEST_LOCAL_ADDRESSES = {
@@ -403,6 +407,19 @@ public class IpClientTest {
     private void onNewPrefix(final IpPrefix prefix, byte flags, long preferred, long valid) {
         final RtNetlinkPrefixMessage msg = buildRtmPrefixMessage(prefix, flags, preferred, valid);
         mNetlinkMessageProcessor.processNetlinkMessage(msg, TEST_UNUSED_REAL_TIME /* whenMs */);
+    }
+
+    private void onInterfaceInet6FlagsUpdated(int flags) {
+        final byte[] msg = HexDump.hexStringToByteArray(
+                "3c000000100005000100000000000000"   // nlmsghdr (60 bytes, RTM_NEWLINK, seq 1)
+                + "00000100e903000000000100ffffffff" // ifinfomsg (ifindex 1001, IFF_LOWER_UP)
+                + "0f000300746573745f776c616e300000" // IFLA_IFNAME ("test_wlan0")
+                + "0c000c0008000100" + String.format("%02x000000", flags)); // IFLA_PROTINFO
+        final ByteBuffer buf = ByteBuffer.wrap(msg).order(ByteOrder.LITTLE_ENDIAN);
+        final RtNetlinkLinkMessage linkMsg =
+                (RtNetlinkLinkMessage) NetlinkMessage.parse(buf, OsConstants.NETLINK_ROUTE);
+        mNetlinkMessageProcessor.processNetlinkMessage(
+                linkMsg, TEST_UNUSED_REAL_TIME /* whenMs */);
     }
 
     @Test
@@ -1569,6 +1586,71 @@ public class IpClientTest {
 
         HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
         verify(mDependencies, times(1)).makeDhcp6Client(any(), any(), any(), any(), any());
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testDhcp6PdPreferredFlag_disconnectAndReconnect() throws Exception {
+        final IpClient ipc = prepareDhcp6PdPreferredFlagTest();
+        final Handler handler = ipc.getHandler();
+
+        final IpPrefix prefix = new IpPrefix("2001:db8:1:2::/64");
+        onNewPrefix(prefix, TEST_PIO_FLAGS_P_SET, 1000 /* preferred */, 1500 /* valid */);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDependencies).makeDhcp6Client(any(), any(), any(), any(), any());
+
+        // Disconnect interface.
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Reconnect on a new network.
+        final ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
+                .withoutIPv4()
+                .withoutIpReachabilityMonitor()
+                .build();
+        ipc.startProvisioning(config);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        clearInvocations(mDhcp6Client);
+
+        // Prefix without P flag on the new network should not trigger stopDhcp6() or crash.
+        onNewPrefix(prefix, TEST_PIO_FLAGS_P_UNSET, 1000 /* preferred */, 1500 /* valid */);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDhcp6Client, never()).sendMessage(anyInt());
+
+        ipc.shutdown();
+    }
+
+    @Test
+    public void testInet6Flags_disconnectAndReconnect() throws Exception {
+        final IpClient ipc = doProvisioningWithDefaultConfiguration();
+        final Handler handler = ipc.getHandler();
+
+        // Send RTM_NEWLINK with M-bit set, verify startDhcp6AddrReg is called.
+        onInterfaceInet6FlagsUpdated(IF_RA_MANAGED);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDhcp6AddrRegTracker).start(any(), any());
+
+        // Disconnect interface.
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Reconnect on a new network.
+        final ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
+                .withoutIPv4()
+                .withoutIpReachabilityMonitor()
+                .build();
+        ipc.startProvisioning(config);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        clearInvocations(mDhcp6AddrRegTracker);
+
+        // Receiving the same RA flags (M-bit set) on the new network should trigger
+        // startDhcp6AddrReg.
+        onInterfaceInet6FlagsUpdated(IF_RA_MANAGED);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDhcp6AddrRegTracker).start(any(), any());
 
         ipc.shutdown();
     }
