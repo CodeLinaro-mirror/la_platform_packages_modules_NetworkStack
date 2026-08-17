@@ -18,6 +18,7 @@ package android.net.apf;
 import static android.system.OsConstants.IPPROTO_ICMPV6;
 
 import static com.android.net.module.util.NetworkStackConstants.ETHER_HEADER_LEN;
+import static com.android.net.module.util.NetworkStackConstants.IPV4_ADDR_LEN;
 import static com.android.net.module.util.NetworkStackConstants.IPV4_HEADER_MIN_LEN;
 import static com.android.net.module.util.NetworkStackConstants.IPV4_IGMP_TYPE_V1_REPORT;
 import static com.android.net.module.util.NetworkStackConstants.IPV4_IGMP_TYPE_V2_JOIN_REPORT;
@@ -275,8 +276,11 @@ public final class ApfConstants {
     // Opcode: ARP request (0x0001), ARP reply (0x0002)
     public static final short ARP_OPCODE_REQUEST = 1;
     public static final short ARP_OPCODE_REPLY = 2;
+    public static final int ARP_SENDER_HARDWARE_ADDRESS_OFFSET = ARP_HEADER_OFFSET + 8;
     public static final int ARP_SOURCE_IP_ADDRESS_OFFSET = ARP_HEADER_OFFSET + 14;
     public static final int ARP_TARGET_IP_ADDRESS_OFFSET = ARP_HEADER_OFFSET + 24;
+    public static final int GARP_MATCH_LENGTH =
+            ARP_TARGET_IP_ADDRESS_OFFSET + IPV4_ADDR_LEN - ARP_OPCODE_OFFSET;
     // Limit on the Black List size to cap on program usage for this
     // TODO: Select a proper max length
     public static final int APF_MAX_ETH_TYPE_BLACK_LIST_LEN = 20;
