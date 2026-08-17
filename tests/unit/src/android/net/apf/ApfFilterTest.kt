@@ -27,6 +27,7 @@ import android.net.apf.ApfConstants.ETH_MULTICAST_MDNS_V6_MAC_ADDRESS
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_NON_IPV4
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_OTHER_HOST
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REPLY_SPA_NO_HOST
+import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REPLY_TPA_NO_HOST
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REQUEST_REPLIED
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_UNKNOWN
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_V6_ONLY
@@ -4542,19 +4543,19 @@ class ApfFilterTest {
             DROPPED_ARP_REPLY_SPA_NO_HOST
         )
 
-        // Drop ARP reply packet with ethernet broadcast destination
+        // Drop ARP reply packet with ethernet broadcast destination and 0.0.0.0 target IP
         // Using scapy to generate ARP reply packet with ethernet broadcast destination:
         // eth = Ether(src="00:01:02:03:04:05", dst="FF:FF:FF:FF:FF:FF")
         // arp = ARP(op=2, pdst="0.0.0.0")
         // pkt = eth/arp
-        val garpReplyPkt = """
+        val noHostDstArpReplyPkt = """
             ffffffffffff000102030405080600010800060400025c857e3c74e1c0a8012200000000000000000000
         """.replace("\\s+".toRegex(), "").trim()
         ApfTestHelpers.verifyProgramRun(
             apfInterpreterVersion,
             program,
-            HexDump.hexStringToByteArray(garpReplyPkt),
-            DROPPED_GARP_REPLY
+            HexDump.hexStringToByteArray(noHostDstArpReplyPkt),
+            DROPPED_ARP_REPLY_TPA_NO_HOST
         )
     }
 

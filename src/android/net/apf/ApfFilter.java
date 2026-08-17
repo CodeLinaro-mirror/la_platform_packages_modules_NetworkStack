@@ -145,6 +145,7 @@ import static android.net.apf.ApfCounterTracker.Counter.DROPPED_802_3_FRAME;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_NON_IPV4;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_OTHER_HOST;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REPLY_SPA_NO_HOST;
+import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REPLY_TPA_NO_HOST;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REQUEST_REPLIED;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_UNKNOWN;
 import static android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_V6_ONLY;
@@ -2102,11 +2103,9 @@ public class ApfFilter {
 
         // It is a broadcast reply.
         if (mIPv4Address == null) {
-            // When there is no IPv4 address, drop GARP replies (b/29404209).
+            // Drop if ARP reply target IP is 0.0.0.0 (b/29404209).
             gen.addLoad32intoR0(ARP_TARGET_IP_ADDRESS_OFFSET);
-            // TODO: the following counter is wrong, it should be DROPPED_ARP_REPLY_TPA_NO_HOST,
-            //  but we don't want to change the counter name for now.
-            gen.addCountAndDropIfR0Equals(IPV4_ANY_HOST_ADDRESS, DROPPED_GARP_REPLY);
+            gen.addCountAndDropIfR0Equals(IPV4_ANY_HOST_ADDRESS, DROPPED_ARP_REPLY_TPA_NO_HOST);
         } else {
             // When there is an IPv4 address, drop broadcast replies with a different target IPv4
             // address.
