@@ -27,6 +27,7 @@ import android.net.apf.ApfConstants.ETH_MULTICAST_MDNS_V6_MAC_ADDRESS
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_NON_IPV4
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_OTHER_HOST
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REPLY_SPA_NO_HOST
+import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REPLY_TPA_NO_HOST
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_REQUEST_REPLIED
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_UNKNOWN
 import android.net.apf.ApfCounterTracker.Counter.DROPPED_ARP_V6_ONLY
@@ -4542,19 +4543,19 @@ class ApfFilterTest {
             DROPPED_ARP_REPLY_SPA_NO_HOST
         )
 
-        // Drop ARP reply packet with ethernet broadcast destination
+        // Drop ARP reply packet with ethernet broadcast destination and 0.0.0.0 target IP
         // Using scapy to generate ARP reply packet with ethernet broadcast destination:
         // eth = Ether(src="00:01:02:03:04:05", dst="FF:FF:FF:FF:FF:FF")
         // arp = ARP(op=2, pdst="0.0.0.0")
         // pkt = eth/arp
-        val garpReplyPkt = """
+        val noHostDstArpReplyPkt = """
             ffffffffffff000102030405080600010800060400025c857e3c74e1c0a8012200000000000000000000
         """.replace("\\s+".toRegex(), "").trim()
         ApfTestHelpers.verifyProgramRun(
             apfInterpreterVersion,
             program,
-            HexDump.hexStringToByteArray(garpReplyPkt),
-            DROPPED_GARP_REPLY
+            HexDump.hexStringToByteArray(noHostDstArpReplyPkt),
+            DROPPED_ARP_REPLY_TPA_NO_HOST
         )
     }
 
@@ -4590,6 +4591,222 @@ class ApfFilterTest {
             program,
             HexDump.hexStringToByteArray(arpRequestPkt),
             PASSED_ARP_REQUEST
+        )
+    }
+
+    private val garpRouterIp = InetAddress.getByAddress(
+        byteArrayOf(172.toByte(), 20, 6, 170.toByte())
+    ) as Inet4Address
+    private val garpRouterMac = MacAddress.fromString("06:f2:a6:e6:77:a1")
+
+    // Using scapy to generate unicast-converted GARP reply packet from b/471065825#comment31:
+    // eth = Ether(src="06:f2:a6:e6:77:a1", dst="76:7e:d9:0a:1d:2a")
+    // arp = ARP(op=2, hwsrc="06:f2:a6:e6:77:a1", psrc="172.20.6.170",
+    //           hwdst="ff:ff:ff:ff:ff:ff", pdst="172.20.6.170")
+    // pkt = eth/arp
+    private val garpTestPacket = HexDump.hexStringToByteArray(
+        "767ed90a1d2a06f2a6e677a10806000108000604000206f2a6e677a1ac1406aaffffffffffffac1406aa"
+    )
+
+    private fun getGarpApfFilter(): ApfFilter {
+        val apfConfig = getDefaultConfig()
+        apfConfig.handleGarpFilter = true
+        val apfFilter = getApfFilter(apfConfig)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 2)
+        val lp = LinkProperties()
+        lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(hostIpv4Address), 24))
+        apfFilter.setLinkProperties(lp)
+        ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        setArpTable(emptyMap())
+        return apfFilter
+    }
+
+    private fun setArpTable(entries: Map<Inet4Address, MacAddress>) {
+        doReturn(entries).`when`(dependencies).getArpTable(any())
+    }
+
+    @Test
+    fun testGarpNotTrackedIfNoArpEntry() {
+        val apfFilter = getGarpApfFilter()
+        setArpTable(emptyMap())
+
+        // Using scapy to generate GARP reply packet:
+        // eth = Ether(src="00:01:02:03:04:05", dst="ff:ff:ff:ff:ff:ff")
+        // arp = ARP(op=2, hwsrc="00:01:02:03:04:05", psrc="1.2.3.4", hwdst="00:01:02:03:04:05",
+        //           pdst="1.2.3.4")
+        // pkt = eth/arp
+        val garpPkt = HexDump.hexStringToByteArray(
+            "ffffffffffff000102030405080600010800060400020001020304050102030400010203040501020304"
+        )
+        apfFilter.processRawPacket(garpPkt, garpPkt.size)
+        verify(apfController, never()).installPacketFilter(any(), any())
+    }
+
+    @Test
+    fun testGarpTrackedWhenInArpEntry() {
+        val apfFilter = getGarpApfFilter()
+        setArpTable(mapOf(garpRouterIp to garpRouterMac))
+
+        apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
+
+        val program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpTestPacket,
+            DROPPED_GARP_REPLY
+        )
+    }
+
+    @Test
+    fun testGarpLruEviction() {
+        val apfFilter = getGarpApfFilter()
+        val ipABytes = byteArrayOf(10, 0, 0, 1)
+        val macABytes = byteArrayOf(2, 2, 2, 2, 2, 1)
+        val ipBBytes = byteArrayOf(10, 0, 0, 2)
+        val macBBytes = byteArrayOf(2, 2, 2, 2, 2, 2)
+        val ipCBytes = byteArrayOf(10, 0, 0, 3)
+        val macCBytes = byteArrayOf(2, 2, 2, 2, 2, 3)
+
+        val ipA = InetAddress.getByAddress(ipABytes) as Inet4Address
+        val macA = MacAddress.fromBytes(macABytes)
+        val ipB = InetAddress.getByAddress(ipBBytes) as Inet4Address
+        val macB = MacAddress.fromBytes(macBBytes)
+        val ipC = InetAddress.getByAddress(ipCBytes) as Inet4Address
+        val macC = MacAddress.fromBytes(macCBytes)
+
+        setArpTable(mapOf(ipA to macA, ipB to macB, ipC to macC))
+
+        // Using scapy to generate GARP reply packet A:
+        // eth = Ether(src="02:02:02:02:02:01", dst="ff:ff:ff:ff:ff:ff")
+        // arp = ARP(op=2, hwsrc="02:02:02:02:02:01", psrc="10.0.0.1",
+        //           hwdst="02:02:02:02:02:01", pdst="10.0.0.1")
+        // pkt = eth/arp
+        val garpA = HexDump.hexStringToByteArray(
+            "ffffffffffff020202020201080600010800060400020202020202010a0000010202020202010a000001"
+        )
+
+        // Using scapy to generate GARP reply packet B:
+        // eth = Ether(src="02:02:02:02:02:02", dst="ff:ff:ff:ff:ff:ff")
+        // arp = ARP(op=2, hwsrc="02:02:02:02:02:02", psrc="10.0.0.2",
+        //           hwdst="02:02:02:02:02:02", pdst="10.0.0.2")
+        // pkt = eth/arp
+        val garpB = HexDump.hexStringToByteArray(
+            "ffffffffffff020202020202080600010800060400020202020202020a0000020202020202020a000002"
+        )
+
+        // Using scapy to generate GARP reply packet C:
+        // eth = Ether(src="02:02:02:02:02:03", dst="ff:ff:ff:ff:ff:ff")
+        // arp = ARP(op=2, hwsrc="02:02:02:02:02:03", psrc="10.0.0.3",
+        //           hwdst="02:02:02:02:02:03", pdst="10.0.0.3")
+        // pkt = eth/arp
+        val garpC = HexDump.hexStringToByteArray(
+            "ffffffffffff020202020203080600010800060400020202020202030a0000030202020202030a000003"
+        )
+
+        // Process A -> tracked: [A]
+        apfFilter.processRawPacket(garpA, garpA.size)
+        var program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpA,
+            DROPPED_GARP_REPLY
+        )
+
+        // Process B -> tracked: [A, B] (A is LRU, B is MRU)
+        apfFilter.processRawPacket(garpB, garpB.size)
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpA,
+            DROPPED_GARP_REPLY
+        )
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpB,
+            DROPPED_GARP_REPLY
+        )
+
+        // Process A again -> LRU order updated: [B, A] (B becomes LRU, A becomes MRU)
+        apfFilter.processRawPacket(garpA, garpA.size)
+        verify(apfController, never()).installPacketFilter(any(), any())
+
+        // Process C -> B (LRU) is evicted! Tracked: [A, C]
+        apfFilter.processRawPacket(garpC, garpC.size)
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpA,
+            DROPPED_GARP_REPLY
+        )
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpC,
+            DROPPED_GARP_REPLY
+        )
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpB,
+            DROPPED_ARP_OTHER_HOST
+        )
+    }
+
+    @Test
+    fun testGarpUntrackedWhenArpEntryRemoved() {
+        val apfFilter = getGarpApfFilter()
+        setArpTable(mapOf(garpRouterIp to garpRouterMac))
+
+        apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
+        var program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpTestPacket,
+            DROPPED_GARP_REPLY
+        )
+
+        setArpTable(emptyMap())
+        apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
+
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpTestPacket,
+            PASSED_ARP_UNICAST_REPLY
+        )
+    }
+
+    @Test
+    fun testGarpFilterClearedOnIpChange() {
+        val apfFilter = getGarpApfFilter()
+        setArpTable(mapOf(garpRouterIp to garpRouterMac))
+
+        apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
+        var program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpTestPacket,
+            DROPPED_GARP_REPLY
+        )
+
+        val lp = LinkProperties()
+        val newHostIp = byteArrayOf(10, 0, 0, 3)
+        lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(newHostIp), 24))
+        apfFilter.setLinkProperties(lp)
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpTestPacket,
+            PASSED_ARP_UNICAST_REPLY
         )
     }
 
