@@ -1656,6 +1656,29 @@ public class IpClientTest {
     }
 
     @Test
+    public void testDhcp6PdPreferredFlag_inFlightAlarmAfterDisconnect_ignored() throws Exception {
+        final IpClient ipc = prepareDhcp6PdPreferredFlagTest();
+        final Handler handler = ipc.getHandler();
+
+        final IpPrefix prefix = new IpPrefix("2001:db8:1:2::/64");
+        onNewPrefix(prefix, TEST_PIO_FLAGS_P_SET, 1000 /* preferred */, 1500 /* valid */);
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        final OnAlarmListener alarm = verifyPrefixLifetimeAlarmSet(1000, handler);
+
+        // Disconnect interface, cancelling the alarm and resetting state.
+        ipc.stop();
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+
+        // Trigger the in-flight alarm after disconnect. It should be ignored.
+        handler.post(() -> alarm.onAlarm());
+        HandlerUtils.waitForIdle(handler, TEST_TIMEOUT_MS);
+        verify(mDhcp6Client).sendMessage(Dhcp6Client.CMD_STOP_DHCP6);
+        verify(mDhcp6Client, never()).sendMessage(Dhcp6Client.CMD_REBIND_DHCP6);
+
+        ipc.shutdown();
+    }
+
+    @Test
     public void testClearMessagesOnDhcpClientQuit() throws Exception {
         final IpClient ipc = makeIpClient(TEST_IFNAME);
         final Handler handler = ipc.getHandler();

@@ -200,6 +200,7 @@ public class IpClientLinkObserver {
     private final AlarmManager.OnAlarmListener mExpireDhcp6PdPreferredPrefixAlarm;
 
     private long mNat64PrefixExpiry;
+    private long mDhcp6PdPreferredPrefixExpiry;
 
     /**
      * Current interface index. Most of this class (and of IpClient), only uses interface names,
@@ -355,7 +356,7 @@ public class IpClientLinkObserver {
         // mLinkProperties, as desired.
         mDnsServerRepository = new DnsServerRepository(mConfig.minRdnssLifetime);
         cancelPref64Alarm();
-        mAlarmManager.cancel(mExpireDhcp6PdPreferredPrefixAlarm);
+        cancelDhcp6PdPreferredPrefixAlarm();
         mDhcp6PdPreferredPrefixes.clear();
         mInet6Flags = 0;
         mLinkProperties.clear();
@@ -684,6 +685,9 @@ public class IpClientLinkObserver {
     private class Dhcp6PdPreferredPrefixAlarmListener implements AlarmManager.OnAlarmListener {
         @Override
         public void onAlarm() {
+            if (mDhcp6PdPreferredPrefixExpiry == 0) return;
+            mDhcp6PdPreferredPrefixExpiry = 0;
+
             final long now = SystemClock.elapsedRealtime();
             mDhcp6PdPreferredPrefixes.values().removeIf(expiry -> expiry <= now);
             if (mDhcp6PdPreferredPrefixes.isEmpty()) {
@@ -695,15 +699,21 @@ public class IpClientLinkObserver {
         }
     }
 
+    private void cancelDhcp6PdPreferredPrefixAlarm() {
+        if (mDhcp6PdPreferredPrefixExpiry == 0) return;
+        mDhcp6PdPreferredPrefixExpiry = 0;
+        mAlarmManager.cancel(mExpireDhcp6PdPreferredPrefixAlarm);
+    }
+
     private void updateDhcp6PdPreferredPrefixAlarm() {
         // There may be an existing alarm, so try to cancel first.
-        mAlarmManager.cancel(mExpireDhcp6PdPreferredPrefixAlarm);
+        cancelDhcp6PdPreferredPrefixAlarm();
         if (mDhcp6PdPreferredPrefixes.isEmpty()) return;
 
-        final long expiry = Collections.min(mDhcp6PdPreferredPrefixes.values());
+        mDhcp6PdPreferredPrefixExpiry = Collections.min(mDhcp6PdPreferredPrefixes.values());
         final String tag = mTag + ".DHCPV6PDPREFERRED";
         mAlarmManager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                expiry,
+                mDhcp6PdPreferredPrefixExpiry,
                 tag,
                 mExpireDhcp6PdPreferredPrefixAlarm,
                 mHandler);
