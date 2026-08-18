@@ -85,13 +85,15 @@ static void network_stack_utils_addArpEntry(JNIEnv *env, jclass clazz, jbyteArra
         return;
     }
 
-    int ifLen = env->GetStringLength(ifname);
+    int ifUtf8Len = env->GetStringUTFLength(ifname);
     // IFNAMSIZ includes the terminating NULL character
-    if (ifLen >= IFNAMSIZ) {
+    if (ifUtf8Len >= IFNAMSIZ) {
         jniThrowException(env, "java/io/IOException", "ifname too long");
         return;
     }
+    int ifLen = env->GetStringLength(ifname);
     env->GetStringUTFRegion(ifname, 0, ifLen, req.arp_dev);
+    req.arp_dev[ifUtf8Len] = '\0';
 
     req.arp_flags = ATF_COM;  // Completed entry (ha valid)
     int fd = AFileDescriptor_getFd(env, javaFd);

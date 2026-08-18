@@ -110,7 +110,9 @@ import androidx.test.runner.AndroidJUnit4;
 
 import com.android.net.module.util.HexDump;
 import com.android.net.module.util.InterfaceParams;
+import com.android.net.module.util.ip.IpNeighborMonitor.NeighborEvent;
 import com.android.net.module.util.netlink.NduseroptMessage;
+import com.android.net.module.util.netlink.NetlinkConstants;
 import com.android.net.module.util.netlink.NetlinkMessage;
 import com.android.net.module.util.netlink.RtNetlinkAddressMessage;
 import com.android.net.module.util.netlink.RtNetlinkLinkMessage;
@@ -118,6 +120,7 @@ import com.android.net.module.util.netlink.RtNetlinkPrefixMessage;
 import com.android.net.module.util.netlink.RtNetlinkRouteMessage;
 import com.android.net.module.util.netlink.StructIfaddrMsg;
 import com.android.net.module.util.netlink.StructIfinfoMsg;
+import com.android.net.module.util.netlink.StructNdMsg;
 import com.android.net.module.util.netlink.StructNdOptRdnss;
 import com.android.net.module.util.netlink.StructNlMsgHdr;
 import com.android.net.module.util.netlink.StructPrefixMsg;
@@ -214,6 +217,7 @@ public class IpClientTest {
     @Mock private IpClientNetlinkMonitor mNetlinkMonitor;
     @Mock private PackageManager mPackageManager;
     @Mock private ApfFilter mApfFilter;
+    @Mock private IpReachabilityMonitor mIpReachabilityMonitor;
     @Mock private ConnectivityPacketTracker mPacketTracker;
     @Mock private DhcpClient mDhcpClient;
     @Mock private Dhcp6Client mDhcp6Client;
@@ -1264,6 +1268,39 @@ public class IpClientTest {
         clearInvocations(mDependencies);
         clearInvocations(mApfFilter);
         verifyShutdown(ipc);
+    }
+
+    @Test
+    public void testNeighborEvent_forwardedToApfFilter() throws Exception {
+        when(mDependencies.maybeCreateApfFilter(any(), any(), any(), any(), any(),
+                any())).thenReturn(mApfFilter);
+        final ArgumentCaptor<IpReachabilityMonitor.Callback> cbCaptor =
+                ArgumentCaptor.forClass(IpReachabilityMonitor.Callback.class);
+        when(mDependencies.getIpReachabilityMonitor(any(), any(), any(), any(),
+                cbCaptor.capture(), anyBoolean(), any(), any())).thenReturn(mIpReachabilityMonitor);
+
+        final IpClient ipc = makeIpClient(TEST_IFNAME);
+        final ProvisioningConfiguration config = new ProvisioningConfiguration.Builder()
+                .withoutIPv4()
+                .withApfCapabilities(new ApfCapabilities(4 /* version */,
+                        4096 /* maxProgramSize */, ARPHRD_ETHER))
+                .build();
+        ipc.startProvisioning(config);
+        HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
+
+        final NeighborEvent event = new NeighborEvent(
+                0 /* elapsedMs */,
+                NetlinkConstants.RTM_NEWNEIGH,
+                TEST_IFINDEX,
+                InetAddresses.parseNumericAddress("192.0.2.1"),
+                StructNdMsg.NUD_REACHABLE,
+                MacAddress.fromString("00:11:22:33:44:55")
+        );
+        cbCaptor.getValue().onNeighborEvent(event);
+        HandlerUtils.waitForIdle(ipc.getHandler(), TEST_TIMEOUT_MS);
+
+        verify(mApfFilter, timeout(TEST_TIMEOUT_MS)).onNeighborEvent(eq(event));
+        ipc.shutdown();
     }
 
     private ScanResultInfo makeScanResultInfo(final String ssid, final String bssid) {
