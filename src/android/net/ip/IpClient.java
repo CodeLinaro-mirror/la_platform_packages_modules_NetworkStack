@@ -185,6 +185,7 @@ import com.android.net.module.util.SocketUtils;
 import com.android.net.module.util.TerribleErrorLog;
 import com.android.net.module.util.arp.ArpPacket;
 import com.android.net.module.util.ip.InterfaceController;
+import com.android.net.module.util.ip.IpNeighborMonitor.NeighborEvent;
 import com.android.net.module.util.netlink.NetlinkUtils;
 import com.android.net.module.util.structs.IaPrefixOption;
 import com.android.networkstack.R;
@@ -2785,6 +2786,13 @@ public class IpClient extends StateMachine {
                                 mCallback.onReachabilityFailure(lossInfo);
                             } else {
                                 mCallback.onReachabilityLost(logMsg);
+                            }
+                        }
+
+                        @Override
+                        public void onNeighborEvent(@NonNull NeighborEvent event) {
+                            if (mApfFilter != null) {
+                                mApfFilter.onNeighborEvent(event);
                             }
                         }
                     },
