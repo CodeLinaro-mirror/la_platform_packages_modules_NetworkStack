@@ -300,6 +300,7 @@ import com.android.net.module.util.ConnectivityUtils;
 import com.android.net.module.util.InterfaceParams;
 import com.android.net.module.util.LinkPropertiesUtils;
 import com.android.net.module.util.ProcfsParsingUtils;
+import com.android.net.module.util.ip.IpNeighborMonitor.NeighborEvent;
 import com.android.networkstack.metrics.ApfSessionInfoMetrics;
 import com.android.networkstack.metrics.IpClientRaInfoMetrics;
 import com.android.networkstack.metrics.NetworkQuirkMetrics;
@@ -4534,6 +4535,13 @@ public class ApfFilter {
                         ARP_SENDER_HARDWARE_ADDRESS_OFFSET - ARP_OPCODE_OFFSET,
                         ARP_SENDER_HARDWARE_ADDRESS_OFFSET - ARP_OPCODE_OFFSET + ETHER_ADDR_LEN));
         return sha.equals(arpTable.get(spa));
+    }
+
+    /**
+     * Consumes a neighbor event from IpNeighborMonitor.
+     * Must be called on the IpClient's handler thread.
+     */
+    public void onNeighborEvent(@NonNull NeighborEvent event) {
     }
 
     /**

@@ -173,6 +173,11 @@ public class IpReachabilityMonitor {
          * TODO: refactor to something like notifyProvisioningLost(String msg).
          */
         void notifyLost(String logMsg, NudEventType type);
+
+        /**
+         * Called when a neighbor event is received from IpNeighborMonitor.
+         */
+        default void onNeighborEvent(@NonNull NeighborEvent event) {}
     }
 
     /**
@@ -285,6 +290,9 @@ public class IpReachabilityMonitor {
         mIpNeighborMonitor = dependencies.makeIpNeighborMonitor(h, mLog,
                 (NeighborEvent event) -> {
                     if (mInterfaceParams.index != event.ifindex) return;
+                    if (mCallback != null) {
+                        mCallback.onNeighborEvent(event);
+                    }
                     if (!mNeighborWatchList.containsKey(event.ip)) return;
 
                     final NeighborEvent prev = mNeighborWatchList.put(event.ip, event);
