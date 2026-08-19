@@ -51,8 +51,8 @@ import com.android.net.module.util.InterfaceParams
 import com.android.net.module.util.IpUtils
 import com.android.net.module.util.Ipv6Utils
 import com.android.net.module.util.NetworkStackConstants.ETHER_ADDR_LEN
-import com.android.net.module.util.NetworkStackConstants.ETHER_HEADER_LEN
 import com.android.net.module.util.NetworkStackConstants.ETHER_DST_ADDR_OFFSET
+import com.android.net.module.util.NetworkStackConstants.ETHER_HEADER_LEN
 import com.android.net.module.util.NetworkStackConstants.ETHER_SRC_ADDR_OFFSET
 import com.android.net.module.util.NetworkStackConstants.IPV4_ADDR_ANY
 import com.android.net.module.util.NetworkStackConstants.IPV4_CHECKSUM_OFFSET
@@ -189,32 +189,36 @@ class NetworkStackUtilsIntegrationTest {
 
     /**
      * Verifies that addArpEntry throws an IOException when the interface name
-     * length equals or exceeds IFNAMSIZ (16 bytes).
+     * UTF-8 byte length equals or exceeds IFNAMSIZ (16 bytes).
      */
     @Test
     fun testAddArpEntry_ifNameTooLong() {
         val socket = Os.socket(AF_INET, SOCK_DGRAM or SOCK_NONBLOCK, IPPROTO_UDP)
+        try {
+            // Scenario 1: 16 ASCII characters (length = 16 >= IFNAMSIZ)
+            val longIfNameAscii = "a".repeat(16)
+            assertFailsWith<IOException> {
+                NetworkStackUtils.addArpEntry(
+                    TEST_TARGET_IPV4_ADDR,
+                    TEST_TARGET_MAC,
+                    longIfNameAscii,
+                    socket
+                )
+            }
 
-        // Scenario 1: 16 ASCII characters (length = 16 >= IFNAMSIZ)
-        val longIfNameAscii = "a".repeat(16)
-        assertFailsWith<IOException> {
-            NetworkStackUtils.addArpEntry(
-                TEST_TARGET_IPV4_ADDR,
-                TEST_TARGET_MAC,
-                longIfNameAscii,
-                socket
-            )
-        }
-
-        // Scenario 2: Multi-byte UTF-8 string exceeding maximum length
-        val longIfNameUtf8 = "\u00e9".repeat(16)
-        assertFailsWith<IOException> {
-            NetworkStackUtils.addArpEntry(
-                TEST_TARGET_IPV4_ADDR,
-                TEST_TARGET_MAC,
-                longIfNameUtf8,
-                socket
-            )
+            // Scenario 2: Multi-byte UTF-8 string with character count < 16 (9 chars)
+            // but UTF-8 byte length >= 16 (18 bytes).
+            val longIfNameUtf8 = "\u00e9".repeat(9)
+            assertFailsWith<IOException> {
+                NetworkStackUtils.addArpEntry(
+                    TEST_TARGET_IPV4_ADDR,
+                    TEST_TARGET_MAC,
+                    longIfNameUtf8,
+                    socket
+                )
+            }
+        } finally {
+            Os.close(socket)
         }
     }
 
