@@ -117,6 +117,9 @@ import com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_ALL_NODES_MUL
 import com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_NODE_LOCAL_ALL_NODES_MULTICAST
 import com.android.net.module.util.NetworkStackConstants.IPV6_HEADER_LEN
 import com.android.net.module.util.arp.ArpPacket
+import com.android.net.module.util.ip.IpNeighborMonitor.NeighborEvent
+import com.android.net.module.util.netlink.NetlinkConstants
+import com.android.net.module.util.netlink.StructNdMsg
 import com.android.networkstack.metrics.NetworkQuirkMetrics
 import com.android.networkstack.packets.NeighborAdvertisement
 import com.android.networkstack.packets.NeighborSolicitation
@@ -4608,7 +4611,10 @@ class ApfFilterTest {
         "767ed90a1d2a06f2a6e677a10806000108000604000206f2a6e677a1ac1406aaffffffffffffac1406aa"
     )
 
-    private fun getGarpApfFilter(): ApfFilter {
+    private fun getGarpApfFilter(
+        initialArpTable: Map<Inet4Address, MacAddress> = emptyMap()
+    ): ApfFilter {
+        setArpTable(initialArpTable)
         val apfConfig = getDefaultConfig()
         apfConfig.handleGarpFilter = true
         val apfFilter = getApfFilter(apfConfig)
@@ -4617,7 +4623,6 @@ class ApfFilterTest {
         lp.addLinkAddress(LinkAddress(InetAddress.getByAddress(hostIpv4Address), 24))
         apfFilter.setLinkProperties(lp)
         ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
-        setArpTable(emptyMap())
         return apfFilter
     }
 
@@ -4625,10 +4630,28 @@ class ApfFilterTest {
         doReturn(entries).`when`(dependencies).getArpTable(any())
     }
 
+    private fun sendNeighborEvent(
+        apfFilter: ApfFilter,
+        ip: InetAddress,
+        mac: MacAddress,
+        nudState: Short = StructNdMsg.NUD_REACHABLE,
+        msgType: Short = NetlinkConstants.RTM_NEWNEIGH,
+        ifindex: Int = loIfParams.index
+    ) {
+        val event = NeighborEvent(
+            0L /* elapsedMs */,
+            msgType,
+            ifindex,
+            ip,
+            nudState,
+            mac
+        )
+        apfFilter.onNeighborEvent(event)
+    }
+
     @Test
     fun testGarpNotTrackedIfNoArpEntry() {
         val apfFilter = getGarpApfFilter()
-        setArpTable(emptyMap())
 
         // Using scapy to generate GARP reply packet:
         // eth = Ether(src="00:01:02:03:04:05", dst="ff:ff:ff:ff:ff:ff")
@@ -4643,9 +4666,24 @@ class ApfFilterTest {
     }
 
     @Test
-    fun testGarpTrackedWhenInArpEntry() {
+    fun testGarpTrackedWhenInInitialArpTable() {
+        val apfFilter = getGarpApfFilter(mapOf(garpRouterIp to garpRouterMac))
+
+        apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
+
+        val program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpTestPacket,
+            DROPPED_GARP_REPLY
+        )
+    }
+
+    @Test
+    fun testGarpTrackedViaNeighborEvent() {
         val apfFilter = getGarpApfFilter()
-        setArpTable(mapOf(garpRouterIp to garpRouterMac))
+        sendNeighborEvent(apfFilter, garpRouterIp, garpRouterMac)
 
         apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
 
@@ -4675,7 +4713,9 @@ class ApfFilterTest {
         val ipC = InetAddress.getByAddress(ipCBytes) as Inet4Address
         val macC = MacAddress.fromBytes(macCBytes)
 
-        setArpTable(mapOf(ipA to macA, ipB to macB, ipC to macC))
+        sendNeighborEvent(apfFilter, ipA, macA)
+        sendNeighborEvent(apfFilter, ipB, macB)
+        sendNeighborEvent(apfFilter, ipC, macC)
 
         // Using scapy to generate GARP reply packet A:
         // eth = Ether(src="02:02:02:02:02:01", dst="ff:ff:ff:ff:ff:ff")
@@ -4758,9 +4798,8 @@ class ApfFilterTest {
     }
 
     @Test
-    fun testGarpUntrackedWhenArpEntryRemoved() {
-        val apfFilter = getGarpApfFilter()
-        setArpTable(mapOf(garpRouterIp to garpRouterMac))
+    fun testGarpUntrackedWhenNeighborFails() {
+        val apfFilter = getGarpApfFilter(mapOf(garpRouterIp to garpRouterMac))
 
         apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
         var program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
@@ -4771,8 +4810,37 @@ class ApfFilterTest {
             DROPPED_GARP_REPLY
         )
 
-        setArpTable(emptyMap())
+        sendNeighborEvent(
+            apfFilter,
+            garpRouterIp,
+            garpRouterMac,
+            nudState = StructNdMsg.NUD_FAILED
+        )
+
+        program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpTestPacket,
+            PASSED_ARP_UNICAST_REPLY
+        )
+    }
+
+    @Test
+    fun testGarpUntrackedWhenMacChanges() {
+        val apfFilter = getGarpApfFilter(mapOf(garpRouterIp to garpRouterMac))
+
         apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
+        var program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
+        ApfTestHelpers.verifyProgramRun(
+            apfInterpreterVersion,
+            program,
+            garpTestPacket,
+            DROPPED_GARP_REPLY
+        )
+
+        val newMac = MacAddress.fromString("00:11:22:33:44:55")
+        sendNeighborEvent(apfFilter, garpRouterIp, newMac)
 
         program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)
         ApfTestHelpers.verifyProgramRun(
@@ -4785,8 +4853,7 @@ class ApfFilterTest {
 
     @Test
     fun testGarpFilterClearedOnIpChange() {
-        val apfFilter = getGarpApfFilter()
-        setArpTable(mapOf(garpRouterIp to garpRouterMac))
+        val apfFilter = getGarpApfFilter(mapOf(garpRouterIp to garpRouterMac))
 
         apfFilter.processRawPacket(garpTestPacket, garpTestPacket.size)
         var program = ApfTestHelpers.consumeInstalledProgram(apfController, installCnt = 1)

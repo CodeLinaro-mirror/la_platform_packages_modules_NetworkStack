@@ -285,6 +285,7 @@ import android.stats.connectivity.NetworkQuirkEvent;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.text.format.DateUtils;
+import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.Log;
 import android.util.Pair;
@@ -642,6 +643,14 @@ public class ApfFilter {
         mHardwareAddress = mInterfaceParams.macAddr.toByteArray();
         // TODO: ApfFilter should not generate programs until IpClient sends provisioning success.
         maybeCleanUpApfRam();
+        if (mHandleGarpFilter) {
+            final Map<Inet4Address, MacAddress> initialArpTable =
+                    mDependencies.getArpTable(mInterfaceParams.name);
+            if (initialArpTable != null) {
+                mArpTable.putAll(initialArpTable);
+            }
+        }
+
         // Install basic filters
         installNewProgram();
 
@@ -1900,7 +1909,12 @@ public class ApfFilter {
     //
     // The Ethernet header is excluded because routers/APs may convert broadcast to unicast.
     // Fixed ARP fields (HTYPE, PTYPE, HLEN, PLEN) are already validated by ARP_IPV4_HEADER.
+    private static final int MAX_TRACKED_GARPS = 2;
     private final List<byte[]> mTrackedGarps = new ArrayList<>();
+    // In-memory cache of the kernel ARP table (IPv4 address -> MAC address) for this interface
+    // (mInterfaceParams.name), initialized via /proc/net/arp and updated via Netlink neighbor
+    // events.
+    private final Map<Inet4Address, MacAddress> mArpTable = new ArrayMap<>();
     private final SparseArray<KeepalivePacket> mKeepalivePackets = new SparseArray<>();
 
     // We don't want to filter an RA for it's whole lifetime as it'll be expired by the time we ever
@@ -4525,16 +4539,29 @@ public class ApfFilter {
     }
 
     private boolean isArpEntryValidAndMatches(byte[] payload) {
-        final Map<Inet4Address, MacAddress> arpTable =
-                mDependencies.getArpTable(mInterfaceParams.name);
-        if (arpTable == null || arpTable.isEmpty()) return false;
         final Inet4Address spa = intToInet4AddressHTH(
                 getBEInt32(payload, ARP_SOURCE_IP_ADDRESS_OFFSET - ARP_OPCODE_OFFSET));
         final MacAddress sha = MacAddress.fromBytes(
                 Arrays.copyOfRange(payload,
                         ARP_SENDER_HARDWARE_ADDRESS_OFFSET - ARP_OPCODE_OFFSET,
                         ARP_SENDER_HARDWARE_ADDRESS_OFFSET - ARP_OPCODE_OFFSET + ETHER_ADDR_LEN));
-        return sha.equals(arpTable.get(spa));
+        return sha.equals(mArpTable.get(spa));
+    }
+
+    private boolean evictTrackedGarpForIp(@NonNull Inet4Address ip) {
+        boolean removed = false;
+        for (int i = mTrackedGarps.size() - 1; i >= 0; i--) {
+            final byte[] tracked = mTrackedGarps.get(i);
+            final Inet4Address trackedSpa = intToInet4AddressHTH(
+                    getBEInt32(tracked, ARP_SOURCE_IP_ADDRESS_OFFSET - ARP_OPCODE_OFFSET));
+            if (ip.equals(trackedSpa)) {
+                mTrackedGarps.remove(i);
+                removed = true;
+                log("Evicted tracked GARP for IP " + ip.getHostAddress() + ": "
+                        + HexDump.toHexString(tracked));
+            }
+        }
+        return removed;
     }
 
     /**
@@ -4542,15 +4569,51 @@ public class ApfFilter {
      * Must be called on the IpClient's handler thread.
      */
     public void onNeighborEvent(@NonNull NeighborEvent event) {
+        // Maintaining mArpTable only requires mHandleGarpFilter to be enabled. Keeping mArpTable
+        // up-to-date even before IPv4 is provisioned or while CLAT is active ensures the table is
+        // ready as soon as enableGarpFilter() becomes true.
+        if (!mHandleGarpFilter) return;
+        if (!(event.ip instanceof Inet4Address)) return;
+
+        final Inet4Address ip = (Inet4Address) event.ip;
+        final boolean changed;
+
+        // Maintain the in-memory ARP table based on Netlink neighbor events:
+        // - When a neighbor is valid and has a MAC address, update mArpTable with the current
+        //   mapping.
+        // - When a neighbor is deleted (RTM_DELNEIGH) or invalid (e.g. NUD_FAILED), remove it from
+        //   mArpTable.
+        if (event.isValid() && event.macAddr != null) {
+            final MacAddress prevMac = mArpTable.put(ip, event.macAddr);
+            if (prevMac != null && !prevMac.equals(event.macAddr)) {
+                changed = evictTrackedGarpForIp(ip);
+            } else {
+                changed = false;
+            }
+        } else {
+            mArpTable.remove(ip);
+            changed = evictTrackedGarpForIp(ip);
+        }
+
+        // Only reinstall the APF program if mTrackedGarps was modified (i.e. a tracked GARP
+        // was evicted due to MAC change, failure, or neighbor deletion). Adding or refreshing
+        // entries in mArpTable does not alter mTrackedGarps and therefore generates the exact
+        // same bytecode, so reinstalling the program on every ARP table update is unnecessary.
+        if (changed) {
+            if (mTokenBucket.get()) {
+                installNewProgram();
+            } else {
+                log("Failed to install prog for GARP on neighbor event, too many updates.");
+            }
+        }
     }
 
     /**
      * Processes a raw packet received on the interface. If it is a gratuitous
      * ARP (GARP) reply announcement, checks if it matches a valid ARP entry in the
-     * kernel's ARP table. If it matches, tracks it in an LRU cache (up to two entries)
-     * and installs a new filter program to filter out GARP. If it does not match,
-     * stops tracking it (if previously tracked).
-     * Must be called on the handler thread.
+     * in-memory ARP table. If it matches, tracks it in an LRU cache (up to two entries)
+     * and installs a new filter program to filter out GARP.
+     * Must be called on the IpClient's handler thread.
      */
     public void processGarp(byte[] packet, int length) {
         if (!enableGarpFilter()) return;
@@ -4558,30 +4621,19 @@ public class ApfFilter {
         final byte[] payload = Arrays.copyOfRange(packet, ARP_OPCODE_OFFSET,
                 ARP_OPCODE_OFFSET + GARP_MATCH_LENGTH);
 
-        boolean changed = false;
-
         final byte[] existing = findTrackedGarp(payload);
-        if (isArpEntryValidAndMatches(payload)) {
-            if (existing == null) {
-                mTrackedGarps.add(payload);
-                if (mTrackedGarps.size() > 2) {
-                    mTrackedGarps.remove(0);
-                }
-                changed = true;
-                log("Tracking GARP: " + HexDump.toHexString(payload));
-            } else {
-                mTrackedGarps.remove(existing);
-                mTrackedGarps.add(existing);
-            }
-        } else {
-            if (existing != null) {
-                mTrackedGarps.remove(existing);
-                changed = true;
-                log("Stop tracking GARP (not in ARP table): " + HexDump.toHexString(existing));
-            }
+        if (existing != null) {
+            mTrackedGarps.remove(existing);
+            mTrackedGarps.add(existing);
+            return;
         }
 
-        if (changed) {
+        if (isArpEntryValidAndMatches(payload)) {
+            mTrackedGarps.add(payload);
+            if (mTrackedGarps.size() > MAX_TRACKED_GARPS) {
+                mTrackedGarps.remove(0);
+            }
+            log("Tracking GARP: " + HexDump.toHexString(payload));
             if (mTokenBucket.get()) {
                 installNewProgram();
             } else {
