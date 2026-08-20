@@ -5292,8 +5292,15 @@ public class ApfFilter {
         pw.println();
         pw.println("Mdns query filters:");
         pw.increaseIndent();
-        if (mNumOfMdnsRuleToOffload == -1) {
+        if (mOffloadRules.isEmpty()) {
             pw.println("no mDNS query filters");
+        } else if (mNumOfMdnsRuleToOffload == -1) {
+            pw.println("fail-open (insufficient APF RAM, passing all mDNS queries):");
+            pw.increaseIndent();
+            for (MdnsOffloadRule rule : mOffloadRules) {
+                pw.println(String.format("unfitted service: %s", rule.mFullServiceName));
+            }
+            pw.decreaseIndent();
         } else {
             for (int i = 0; i < mOffloadRules.size(); ++i) {
                 final MdnsOffloadRule rule = mOffloadRules.get(i);
@@ -5310,7 +5317,9 @@ public class ApfFilter {
         pw.println();
         pw.println("Mdns reply allowed:");
         pw.increaseIndent();
-        if (isIgnoreMdnsReplyFilter()) {
+        if (mFilterRules.isEmpty()) {
+            pw.println("no mDNS reply filters");
+        } else if (isIgnoreMdnsReplyFilter()) {
             pw.println("pass all mDNS reply packets");
         } else {
             for (MdnsOffloadRule rule: mFilterRules) {
