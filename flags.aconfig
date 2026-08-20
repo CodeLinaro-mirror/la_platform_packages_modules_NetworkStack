@@ -42,3 +42,10 @@ flag {
     description: "Enable DDR in NetworkMonitor"
     bug: "465367823"
 }
+
+flag {
+    name: "apf_handle_garp_filter"
+    namespace: "com_android_networkstack"
+    description: "Enable APF gratuitous ARP (GARP) reply filtering"
+    bug: "471065825"
+}
