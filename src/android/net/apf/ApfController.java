@@ -19,15 +19,17 @@ package android.net.apf;
 import static android.system.OsConstants.ARPHRD_ETHER;
 
 import android.annotation.Hide;
+import android.net.MacAddress;
 import android.system.ErrnoException;
-import android.system.OsConstants;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.android.net.module.util.SharedLog;
 import com.android.networkstack.util.NetworkStackUtils;
 
 import java.io.IOException;
+import java.net.Inet4Address;
 
 /**
  * A controller class for APF (Android Packet Filtering) related operations.
@@ -82,6 +84,28 @@ public class ApfController {
             return false;
         } catch (ErrnoException | IOException e) {
             log.e("[Non-HAL API] Failed to read packet filter RAM", e);
+            return false;
+        }
+    }
+
+    /**
+     * Set the APF fast path on the specified interface through Non-HAL API.
+     */
+    public static boolean setFastPath(
+            String ifName,
+            @NonNull MacAddress ucastMac,
+            short vlanTag,
+            @NonNull Inet4Address ucastAddr4,
+            boolean enableIpv6Fastpath,
+            SharedLog log) {
+        try {
+            NetworkStackUtils.setFastPath(ifName, ucastMac, vlanTag, ucastAddr4,
+                    enableIpv6Fastpath);
+            return true;
+        } catch (UnsupportedOperationException e) {
+            return false;
+        } catch (ErrnoException | IOException e) {
+            log.e("[Non-HAL API] Failed to set fast path", e);
             return false;
         }
     }

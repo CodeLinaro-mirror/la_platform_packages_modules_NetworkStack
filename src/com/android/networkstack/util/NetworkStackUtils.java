@@ -21,6 +21,8 @@ import static android.os.Build.VERSION.CODENAME;
 import static android.system.OsConstants.IFA_F_DEPRECATED;
 import static android.system.OsConstants.IFA_F_TENTATIVE;
 
+import static com.android.net.module.util.Inet4AddressUtils.inet4AddressToIntHTH;
+
 import android.content.Context;
 import android.net.IpPrefix;
 import android.net.LinkAddress;
@@ -490,6 +492,39 @@ public class NetworkStackUtils {
      */
     public static native boolean readPacketFilterRam(@NonNull String ifName, @NonNull byte[] output)
             throws ErrnoException, java.io.IOException;
+
+    /**
+     * Set APF fast path on the specified interface through Non-HAL API.
+     *
+     * @param ifName the interface name.
+     * @param ucastMac the unicast MAC address (6 bytes), or null to use device default.
+     * @param vlanTag the VLAN tag filtering (-1 to disable).
+     * @param ucastAddr4 the unicast IPv4 address, or 0 to disable.
+     * @param enableIpv6Fastpath whether IPv6 fast path is enabled.
+     */
+    private static native void setFastPath(
+            @NonNull String ifName,
+            @NonNull byte[] ucastMac,
+            short vlanTag,
+            int ucastAddr4,
+            boolean enableIpv6Fastpath) throws ErrnoException, java.io.IOException;
+
+    /**
+     * Set APF fast path on the specified interface through Non-HAL API.
+     */
+    public static void setFastPath(
+            @NonNull String ifName,
+            @NonNull MacAddress ucastMac,
+            short vlanTag,
+            @NonNull Inet4Address ucastAddr4,
+            boolean enableIpv6Fastpath) throws ErrnoException, java.io.IOException {
+        setFastPath(
+                ifName,
+                ucastMac.toByteArray(),
+                vlanTag,
+                inet4AddressToIntHTH(ucastAddr4),
+                enableIpv6Fastpath);
+    }
 
     /**
      * Add an entry into the ARP cache.
