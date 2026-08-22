@@ -44,11 +44,11 @@
 
 #include <android/log.h>
 #include <bpf/BpfClassic.h>
-
 #include <netlink/genl/ctrl.h>
 #include <netlink/genl/genl.h>
 #include <netlink/netlink.h>
-#include "nl_android_apf.h"
+
+#include "net_apf.h"
 
 namespace android {
 
@@ -358,18 +358,18 @@ struct CapResult {
 static int cap_cb(struct nl_msg *msg, void *arg) {
     auto res = static_cast<CapResult *>(arg);
     struct genlmsghdr *gnlh = static_cast<genlmsghdr *>(nlmsg_data(nlmsg_hdr(msg)));
-    struct nlattr *tb[NL_ANDROID_APF_ATTR_MAX + 1];
+    struct nlattr *tb[APF_ATTR_INFO_TOTAL_RAM + 1];
 
-    if (nla_parse(tb, NL_ANDROID_APF_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0),
+    if (nla_parse(tb, APF_ATTR_INFO_TOTAL_RAM, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0),
                   nullptr) < 0) {
         return NL_SKIP;
     }
 
-    if (tb[NL_ANDROID_APF_ATTR_VERSION]) {
-        res->version = nla_get_u32(tb[NL_ANDROID_APF_ATTR_VERSION]);
+    if (tb[APF_ATTR_INFO_VERSION]) {
+        res->version = nla_get_u32(tb[APF_ATTR_INFO_VERSION]);
     }
-    if (tb[NL_ANDROID_APF_ATTR_MAX_PROGRAM_SIZE]) {
-        res->max_size = nla_get_u32(tb[NL_ANDROID_APF_ATTR_MAX_PROGRAM_SIZE]);
+    if (tb[APF_ATTR_INFO_TOTAL_RAM]) {
+        res->max_size = nla_get_u32(tb[APF_ATTR_INFO_TOTAL_RAM]);
     }
     return NL_OK;
 }
@@ -409,9 +409,9 @@ static jlong network_stack_utils_getApfCapabilities(JNIEnv *env, jclass clazz, j
         return -1;
     }
 
-    genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST,
-                NL_ANDROID_APF_CMD_GET_CAPABILITIES, NL_ANDROID_APF_VERSION);
-    rv = nla_put_u32(msg, NL_ANDROID_APF_ATTR_IFINDEX, ifindex);
+    genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST, APF_CMD_GET_INFO,
+                APF_FAMILY_VERSION);
+    rv = nla_put_u32(msg, APF_ATTR_IFINDEX, ifindex);
     if (rv < 0) {
         jniThrowNLException(env, "getApfCapabilities - put", rv);
         return -1;
@@ -479,17 +479,23 @@ static void network_stack_utils_installPacketFilter(JNIEnv *env, jclass clazz, j
     if (!prog_data) return;
 
     genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST | NLM_F_ACK,
-                NL_ANDROID_APF_CMD_SET_FILTER, NL_ANDROID_APF_VERSION);
-    rv = nla_put_u32(msg, NL_ANDROID_APF_ATTR_IFINDEX, ifindex);
+                APF_CMD_WRITE, APF_FAMILY_VERSION);
+    rv = nla_put_u32(msg, APF_ATTR_IFINDEX, ifindex);
     if (rv < 0) {
         env->ReleaseByteArrayElements(program, prog_data, JNI_ABORT);
         jniThrowNLException(env, "installPacketFilter - put ifindex", rv);
         return;
     }
-    rv = nla_put(msg, NL_ANDROID_APF_ATTR_PROGRAM, prog_len, prog_data);
+    rv = nla_put_s32(msg, APF_ATTR_OFFSET, -1);
     if (rv < 0) {
         env->ReleaseByteArrayElements(program, prog_data, JNI_ABORT);
-        jniThrowNLException(env, "installPacketFilter - put program", rv);
+        jniThrowNLException(env, "installPacketFilter - put offset", rv);
+        return;
+    }
+    rv = nla_put(msg, APF_ATTR_DATA, prog_len, prog_data);
+    if (rv < 0) {
+        env->ReleaseByteArrayElements(program, prog_data, JNI_ABORT);
+        jniThrowNLException(env, "installPacketFilter - put data", rv);
         return;
     }
 
@@ -518,16 +524,16 @@ struct ReadResult {
 static int read_cb(struct nl_msg *msg, void *arg) {
     auto res = static_cast<ReadResult *>(arg);
     struct genlmsghdr *gnlh = static_cast<genlmsghdr *>(nlmsg_data(nlmsg_hdr(msg)));
-    struct nlattr *tb[NL_ANDROID_APF_ATTR_MAX + 1];
+    struct nlattr *tb[APF_ATTR_DATA + 1];
 
-    if (nla_parse(tb, NL_ANDROID_APF_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0),
-                  nullptr) < 0) {
+    if (nla_parse(tb, APF_ATTR_DATA, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0), nullptr) <
+        0) {
         return NL_SKIP;
     }
 
-    if (tb[NL_ANDROID_APF_ATTR_PROGRAM]) {
-        void *data = nla_data(tb[NL_ANDROID_APF_ATTR_PROGRAM]);
-        int len = nla_len(tb[NL_ANDROID_APF_ATTR_PROGRAM]);
+    if (tb[APF_ATTR_DATA]) {
+        void *data = nla_data(tb[APF_ATTR_DATA]);
+        int len = nla_len(tb[APF_ATTR_DATA]);
         int output_len = res->env->GetArrayLength(res->output);
         if (len > output_len) {
             jniThrowExceptionFmt(res->env, "java/io/IOException", "Read buffer too small: %d < %d",
@@ -579,11 +585,21 @@ static jboolean network_stack_utils_readPacketFilterRam(JNIEnv *env, jclass claz
         return false;
     }
 
-    genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST,
-                NL_ANDROID_APF_CMD_GET_FILTER, NL_ANDROID_APF_VERSION);
-    rv = nla_put_u32(msg, NL_ANDROID_APF_ATTR_IFINDEX, ifindex);
+    genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST, APF_CMD_READ,
+                APF_FAMILY_VERSION);
+    rv = nla_put_u32(msg, APF_ATTR_IFINDEX, ifindex);
     if (rv < 0) {
-        jniThrowNLException(env, "readPacketFilterRam - put", rv);
+        jniThrowNLException(env, "readPacketFilterRam - put ifindex", rv);
+        return false;
+    }
+    rv = nla_put_s32(msg, APF_ATTR_OFFSET, 0);
+    if (rv < 0) {
+        jniThrowNLException(env, "readPacketFilterRam - put offset", rv);
+        return false;
+    }
+    rv = nla_put_s32(msg, APF_ATTR_DATA_LEN, -1);
+    if (rv < 0) {
+        jniThrowNLException(env, "readPacketFilterRam - put data len", rv);
         return false;
     }
 
@@ -656,7 +672,7 @@ extern "C" jint JNI_OnLoad(JavaVM *vm, void *) {
             if (u == AID_ROOT) return JNI_ERR;
             return JNI_VERSION_1_6;
         }
-        apf_family_id = genl_ctrl_resolve(sock, NL_ANDROID_APF_FAMILY_NAME);
+        apf_family_id = genl_ctrl_resolve(sock, APF_FAMILY_NAME);
     }
 
     return JNI_VERSION_1_6;
