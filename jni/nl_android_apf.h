@@ -75,7 +75,7 @@ enum nl_android_apf_attributes {
  *      behavior should be to reject a program that is already installed.
  */
 enum nl_android_apf_flags {
-    NL_ANDROID_APF_FLAG_FILTER_ENABLED      = 1 << 0,
+    NL_ANDROID_APF_FLAG_FILTER_ENABLED = 1 << 0,
     NL_ANDROID_APF_FLAG_ALLOW_DUPLICATE_SET = 1 << 1,
 };
 
