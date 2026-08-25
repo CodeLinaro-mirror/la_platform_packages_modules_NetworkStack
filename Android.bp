@@ -238,7 +238,7 @@ android_app {
     certificate: "networkstack",
     manifest: "AndroidManifest.xml",
     privapp_allowlist: ":privapp_whitelist_com.android.networkstack",
-    additional_manifests: [":NetworkStack-budget-manifest"],
+    additional_manifests: ["memory_budgets/NetworkStack-budget.xml"],
     updatable: true,
     licenses: [
         "Android-Apache-2.0",
