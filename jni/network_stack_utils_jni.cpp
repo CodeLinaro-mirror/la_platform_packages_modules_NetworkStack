@@ -64,6 +64,11 @@ static bool checkLenAndCopy(JNIEnv *env, const jbyteArray &addr, int len, void *
 }
 
 static void jniThrowNLException(JNIEnv *env, const char *funcName, int error) {
+    if (error == -NLE_OPNOTSUPP) {
+        jniThrowExceptionFmt(env, "java/lang/UnsupportedOperationException",
+                             "%s not supported: %s", funcName, nl_geterror(error));
+        return;
+    }
     jniThrowExceptionFmt(env, "java/io/IOException", "%s failed: %s", funcName, nl_geterror(error));
 }
 
