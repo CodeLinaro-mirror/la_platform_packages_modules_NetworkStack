@@ -25,6 +25,7 @@
 #include <linux/if_arp.h>
 #include <nativehelper/JNIHelp.h>
 #include <nativehelper/ScopedUtfChars.h>
+#include <nativehelper/scoped_primitive_array.h>
 #include <net/if.h>
 #include <netinet/ether.h>
 #include <netinet/icmp6.h>
@@ -351,6 +352,103 @@ class ScopedNlMsg {
     operator struct nl_msg *() const { return msg; }
 };
 
+static int apf_family_id = -1;
+
+class ApfNetlinkRequest {
+  public:
+    ApfNetlinkRequest(JNIEnv *env, const char *funcName, jstring ifname, int cmd, int flags = 0)
+        : mEnv(env), mFuncName(funcName), mOk(false) {
+        if (apf_family_id < 0) {
+            jniThrowExceptionFmt(env, "java/lang/UnsupportedOperationException", "%s not supported",
+                                 funcName);
+            return;
+        }
+
+        ScopedUtfChars ifname_chars(env, ifname);
+        if (!ifname_chars.c_str()) return;
+        int ifindex = if_nametoindex(ifname_chars.c_str());
+        if (ifindex == 0) {
+            jniThrowErrnoException(env, "if_nametoindex", errno);
+            return;
+        }
+
+        if (!mSock) {
+            jniThrowErrnoException(env, funcName, ENOMEM);
+            return;
+        }
+        int rv = genl_connect(mSock);
+        if (rv < 0) {
+            jniThrowNLException(env, funcName, rv);
+            return;
+        }
+
+        if (!mMsg) {
+            jniThrowErrnoException(env, funcName, ENOMEM);
+            return;
+        }
+
+        if (!genlmsg_put(mMsg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST | flags,
+                         cmd, APF_FAMILY_VERSION)) {
+            jniThrowErrnoException(env, funcName, ENOMEM);
+            return;
+        }
+
+        mOk = true;
+        putU32(APF_ATTR_IFINDEX, ifindex);
+    }
+
+    explicit operator bool() const { return mOk; }
+
+    ApfNetlinkRequest &put(int attr, const void *data, int len) {
+        return doPut<nla_put>(attr, len, data);
+    }
+
+    ApfNetlinkRequest &putU8(int attr, uint8_t val) { return doPut<nla_put_u8>(attr, val); }
+
+    ApfNetlinkRequest &putS16(int attr, int16_t val) { return doPut<nla_put_s16>(attr, val); }
+
+    ApfNetlinkRequest &putU32(int attr, uint32_t val) { return doPut<nla_put_u32>(attr, val); }
+
+    ApfNetlinkRequest &putS32(int attr, int32_t val) { return doPut<nla_put_s32>(attr, val); }
+
+    bool sendAndRecv(nl_recvmsg_msg_cb_t cb = nullptr, void *arg = nullptr) {
+        if (!mOk) return false;
+        if (cb) {
+            nl_socket_modify_cb(mSock, NL_CB_VALID, NL_CB_CUSTOM, cb, arg);
+        }
+        int rv = nl_send_auto(mSock, mMsg);
+        if (rv < 0) {
+            jniThrowNLException(mEnv, mFuncName, rv);
+            return false;
+        }
+        rv = nl_recvmsgs_default(mSock);
+        if (mEnv->ExceptionCheck()) return false;
+        if (rv < 0) {
+            jniThrowNLException(mEnv, mFuncName, rv);
+            return false;
+        }
+        return true;
+    }
+
+  private:
+    template <auto Func, typename... Args>
+    ApfNetlinkRequest &doPut(int attr, Args... args) {
+        if (!mOk) return *this;
+        int rv = Func(mMsg, attr, args...);
+        if (rv < 0) {
+            jniThrowNLException(mEnv, mFuncName, rv);
+            mOk = false;
+        }
+        return *this;
+    }
+
+    JNIEnv *mEnv;
+    const char *mFuncName;
+    ScopedNlSock mSock;
+    ScopedNlMsg mMsg;
+    bool mOk;
+};
+
 struct CapResult {
     uint32_t version = 0;
     uint32_t max_size = 0;
@@ -375,145 +473,27 @@ static int cap_cb(struct nl_msg *msg, void *arg) {
     return NL_OK;
 }
 
-static int apf_family_id = -1;
-
 static jlong network_stack_utils_getApfCapabilities(JNIEnv *env, jclass clazz, jstring ifname) {
-    if (apf_family_id < 0) {
-        jniThrowException(env, "java/lang/UnsupportedOperationException",
-                          "getApfCapabilities not supported");
-        return -1;
-    }
-
-    const char *ifname_ptr = env->GetStringUTFChars(ifname, nullptr);
-    if (!ifname_ptr) return -1;
-    int ifindex = if_nametoindex(ifname_ptr);
-    env->ReleaseStringUTFChars(ifname, ifname_ptr);
-    if (ifindex == 0) {
-        jniThrowErrnoException(env, "if_nametoindex", errno);
-        return -1;
-    }
-
-    ScopedNlSock sock;
-    if (!sock) {
-        jniThrowErrnoException(env, "getApfCapabilities - alloc", ENOMEM);
-        return -1;
-    }
-    int rv = genl_connect(sock);
-    if (rv < 0) {
-        jniThrowNLException(env, "getApfCapabilities - connect", rv);
-        return -1;
-    }
-
-    ScopedNlMsg msg;
-    if (!msg) {
-        jniThrowErrnoException(env, "getApfCapabilities - msg", ENOMEM);
-        return -1;
-    }
-
-    genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST, APF_CMD_GET_INFO,
-                APF_FAMILY_VERSION);
-    rv = nla_put_u32(msg, APF_ATTR_IFINDEX, ifindex);
-    if (rv < 0) {
-        jniThrowNLException(env, "getApfCapabilities - put", rv);
-        return -1;
-    }
+    ApfNetlinkRequest req(env, "getApfCapabilities", ifname, APF_CMD_GET_INFO);
+    if (!req) return -1;
 
     CapResult res;
-    nl_socket_modify_cb(sock, NL_CB_VALID, NL_CB_CUSTOM, cap_cb, &res);
-    rv = nl_send_auto(sock, msg);
-    if (rv < 0) {
-        jniThrowNLException(env, "getApfCapabilities - send", rv);
-        return -1;
-    }
-
-    rv = nl_recvmsgs_default(sock);
-    if (env->ExceptionCheck()) return -1;
-    if (rv < 0) {
-        jniThrowNLException(env, "getApfCapabilities - recv", rv);
-        return -1;
-    }
+    if (!req.sendAndRecv(cap_cb, &res)) return -1;
 
     return (static_cast<jlong>(res.max_size) << 32) | res.version;
 }
+
 static void network_stack_utils_installPacketFilter(JNIEnv *env, jclass clazz, jstring ifname,
                                                     jbyteArray program) {
-    if (apf_family_id < 0) {
-        jniThrowException(env, "java/lang/UnsupportedOperationException",
-                          "installPacketFilter not supported");
-        return;
-    }
-
     if (!program) {
         jniThrowErrnoException(env, "installPacketFilter - program", EINVAL);
         return;
     }
+    ScopedByteArrayRO prog(env, program);
+    if (!prog.get()) return;
 
-    ScopedNlSock sock;
-    if (!sock) {
-        jniThrowErrnoException(env, "installPacketFilter - alloc", ENOMEM);
-        return;
-    }
-
-    int rv = genl_connect(sock);
-    if (rv < 0) {
-        jniThrowNLException(env, "installPacketFilter - connect", rv);
-        return;
-    }
-
-    ScopedNlMsg msg;
-    if (!msg) {
-        jniThrowErrnoException(env, "installPacketFilter - msg", ENOMEM);
-        return;
-    }
-
-    const char *ifname_ptr = env->GetStringUTFChars(ifname, nullptr);
-    if (!ifname_ptr) return;
-    int ifindex = if_nametoindex(ifname_ptr);
-    env->ReleaseStringUTFChars(ifname, ifname_ptr);
-    if (ifindex == 0) {
-        jniThrowErrnoException(env, "if_nametoindex", errno);
-        return;
-    }
-
-    jsize prog_len = env->GetArrayLength(program);
-    jbyte *prog_data = env->GetByteArrayElements(program, nullptr);
-    if (!prog_data) return;
-
-    genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST | NLM_F_ACK,
-                APF_CMD_WRITE, APF_FAMILY_VERSION);
-    rv = nla_put_u32(msg, APF_ATTR_IFINDEX, ifindex);
-    if (rv < 0) {
-        env->ReleaseByteArrayElements(program, prog_data, JNI_ABORT);
-        jniThrowNLException(env, "installPacketFilter - put ifindex", rv);
-        return;
-    }
-    rv = nla_put_s32(msg, APF_ATTR_OFFSET, -1);
-    if (rv < 0) {
-        env->ReleaseByteArrayElements(program, prog_data, JNI_ABORT);
-        jniThrowNLException(env, "installPacketFilter - put offset", rv);
-        return;
-    }
-    rv = nla_put(msg, APF_ATTR_DATA, prog_len, prog_data);
-    if (rv < 0) {
-        env->ReleaseByteArrayElements(program, prog_data, JNI_ABORT);
-        jniThrowNLException(env, "installPacketFilter - put data", rv);
-        return;
-    }
-
-    env->ReleaseByteArrayElements(program, prog_data, JNI_ABORT);
-
-    rv = nl_send_auto_complete(sock, msg);
-    if (rv < 0) {
-        jniThrowNLException(env, "installPacketFilter - send", rv);
-        return;
-    }
-
-    rv = nl_recvmsgs_default(sock);
-    if (env->ExceptionCheck()) return;
-    if (rv < 0) {
-        jniThrowNLException(env, "installPacketFilter - recv", rv);
-        return;
-    }
+    ApfNetlinkRequest req(env, "installPacketFilter", ifname, APF_CMD_WRITE, NLM_F_ACK);
+    req.putS32(APF_ATTR_OFFSET, -1).put(APF_ATTR_DATA, prog.get(), prog.size()).sendAndRecv();
 }
 
 struct ReadResult {
@@ -549,117 +529,24 @@ static int read_cb(struct nl_msg *msg, void *arg) {
 
 static jboolean network_stack_utils_readPacketFilterRam(JNIEnv *env, jclass clazz, jstring ifname,
                                                         jbyteArray output) {
-    if (apf_family_id < 0) {
-        jniThrowException(env, "java/lang/UnsupportedOperationException",
-                          "readPacketFilterRam not supported");
-        return false;
-    }
-
     if (!output) {
         jniThrowErrnoException(env, "readPacketFilterRam - output", EINVAL);
         return false;
     }
 
-    const char *ifname_ptr = env->GetStringUTFChars(ifname, nullptr);
-    if (!ifname_ptr) return false;
-    int ifindex = if_nametoindex(ifname_ptr);
-    env->ReleaseStringUTFChars(ifname, ifname_ptr);
-    if (ifindex == 0) {
-        jniThrowErrnoException(env, "if_nametoindex", errno);
-        return false;
-    }
-
-    ScopedNlSock sock;
-    if (!sock) {
-        jniThrowErrnoException(env, "readPacketFilterRam - alloc", ENOMEM);
-        return false;
-    }
-    int rv = genl_connect(sock);
-    if (rv < 0) {
-        jniThrowNLException(env, "readPacketFilterRam - connect", rv);
-        return false;
-    }
-
-    ScopedNlMsg msg;
-    if (!msg) {
-        jniThrowErrnoException(env, "readPacketFilterRam - msg", ENOMEM);
-        return false;
-    }
-
-    genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST, APF_CMD_READ,
-                APF_FAMILY_VERSION);
-    rv = nla_put_u32(msg, APF_ATTR_IFINDEX, ifindex);
-    if (rv < 0) {
-        jniThrowNLException(env, "readPacketFilterRam - put ifindex", rv);
-        return false;
-    }
-    rv = nla_put_s32(msg, APF_ATTR_OFFSET, 0);
-    if (rv < 0) {
-        jniThrowNLException(env, "readPacketFilterRam - put offset", rv);
-        return false;
-    }
-    rv = nla_put_s32(msg, APF_ATTR_DATA_LEN, -1);
-    if (rv < 0) {
-        jniThrowNLException(env, "readPacketFilterRam - put data len", rv);
-        return false;
-    }
-
+    ApfNetlinkRequest req(env, "readPacketFilterRam", ifname, APF_CMD_READ);
     ReadResult res = {env, output};
-    nl_socket_modify_cb(sock, NL_CB_VALID, NL_CB_CUSTOM, read_cb, &res);
-
-    rv = nl_send_auto(sock, msg);
-    if (rv < 0) {
-        jniThrowNLException(env, "readPacketFilterRam - send", rv);
-        return false;
+    if (req.putS32(APF_ATTR_OFFSET, 0).putS32(APF_ATTR_DATA_LEN, -1).sendAndRecv(read_cb, &res)) {
+        return res.success;
     }
-
-    rv = nl_recvmsgs_default(sock);
-    if (env->ExceptionCheck()) return false;
-    if (rv < 0) {
-        jniThrowNLException(env, "readPacketFilterRam - recv", rv);
-        return false;
-    }
-
-    return res.success;
+    return false;
 }
 
 static void network_stack_utils_setFastPath(JNIEnv *env, jclass clazz, jstring ifname,
                                             jbyteArray ucastMac, jshort vlanTag, jint ucastAddr4,
                                             jboolean enableIpv6Fastpath) {
-    if (apf_family_id < 0) {
-        jniThrowException(env, "java/lang/UnsupportedOperationException",
-                          "setFastPath not supported");
-        return;
-    }
-
     if (!ucastMac) {
         jniThrowErrnoException(env, "setFastPath - ucastMac", EINVAL);
-        return;
-    }
-
-    ScopedNlSock sock;
-    if (!sock) {
-        jniThrowErrnoException(env, "setFastPath - alloc", ENOMEM);
-        return;
-    }
-
-    int rv = genl_connect(sock);
-    if (rv < 0) {
-        jniThrowNLException(env, "setFastPath - connect", rv);
-        return;
-    }
-
-    ScopedNlMsg msg;
-    if (!msg) {
-        jniThrowErrnoException(env, "setFastPath - msg", ENOMEM);
-        return;
-    }
-
-    ScopedUtfChars ifname_chars(env, ifname);
-    if (!ifname_chars.c_str()) return;
-    int ifindex = if_nametoindex(ifname_chars.c_str());
-    if (ifindex == 0) {
-        jniThrowErrnoException(env, "if_nametoindex", errno);
         return;
     }
 
@@ -669,46 +556,12 @@ static void network_stack_utils_setFastPath(JNIEnv *env, jclass clazz, jstring i
         return;
     }
 
-    genlmsg_put(msg, NL_AUTO_PID, NL_AUTO_SEQ, apf_family_id, 0, NLM_F_REQUEST | NLM_F_ACK,
-                APF_CMD_SET_FAST_PATH, APF_FAMILY_VERSION);
-    rv = nla_put_u32(msg, APF_ATTR_IFINDEX, ifindex);
-    if (rv < 0) {
-        jniThrowNLException(env, "setFastPath - put ifindex", rv);
-        return;
-    }
-    rv = nla_put(msg, APF_ATTR_FP_UCAST_MAC, ETH_ALEN, mac);
-    if (rv < 0) {
-        jniThrowNLException(env, "setFastPath - put ucastMac", rv);
-        return;
-    }
-    rv = nla_put_s16(msg, APF_ATTR_FP_VLAN_TAG, vlanTag);
-    if (rv < 0) {
-        jniThrowNLException(env, "setFastPath - put vlanTag", rv);
-        return;
-    }
-    rv = nla_put_u32(msg, APF_ATTR_FP_UCAST_ADDR4, htonl(ucastAddr4));
-    if (rv < 0) {
-        jniThrowNLException(env, "setFastPath - put ucastAddr4", rv);
-        return;
-    }
-    rv = nla_put_u8(msg, APF_ATTR_FP_ENABLE_IPV6, enableIpv6Fastpath);
-    if (rv < 0) {
-        jniThrowNLException(env, "setFastPath - put enableIpv6", rv);
-        return;
-    }
-
-    rv = nl_send_auto_complete(sock, msg);
-    if (rv < 0) {
-        jniThrowNLException(env, "setFastPath - send", rv);
-        return;
-    }
-
-    rv = nl_recvmsgs_default(sock);
-    if (env->ExceptionCheck()) return;
-    if (rv < 0) {
-        jniThrowNLException(env, "setFastPath - recv", rv);
-        return;
-    }
+    ApfNetlinkRequest req(env, "setFastPath", ifname, APF_CMD_SET_FAST_PATH, NLM_F_ACK);
+    req.put(APF_ATTR_FP_UCAST_MAC, mac, sizeof(mac))
+        .putS16(APF_ATTR_FP_VLAN_TAG, vlanTag)
+        .putU32(APF_ATTR_FP_UCAST_ADDR4, htonl(ucastAddr4))
+        .putU8(APF_ATTR_FP_ENABLE_IPV6, enableIpv6Fastpath)
+        .sendAndRecv();
 }
 
 /*
@@ -750,8 +603,6 @@ extern "C" jint JNI_OnLoad(JavaVM *vm, void *) {
     if (android_get_device_api_level() >= 37) {
         ScopedNlSock sock;
         if (!sock) return JNI_ERR;
-        ScopedNlMsg msg;
-        if (!msg) return JNI_ERR;
         if (genl_connect(sock) < 0) {
             // avc: denied { create } for comm="roidJUnitRunner"
             // scontext=u:r:untrusted_app:s0:c128,c256,c512,c768 tcontext=u:r:untrusted_app:s0:c...
