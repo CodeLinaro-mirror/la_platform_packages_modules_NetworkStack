@@ -28,8 +28,10 @@ import static android.system.OsConstants.RT_SCOPE_UNIVERSE;
 
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ND_OPTION_PIO;
 import static com.android.net.module.util.NetworkStackConstants.ICMPV6_ROUTER_ADVERTISEMENT;
+import static com.android.net.module.util.NetworkStackConstants.IPV4_ADDR_ANY;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_NEWLINK;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTPROT_KERNEL;
+import static com.android.net.module.util.netlink.NetlinkConstants.RTM_DELADDR;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_DELROUTE;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_NEWADDR;
 import static com.android.net.module.util.netlink.NetlinkConstants.RTM_NEWNDUSEROPT;
@@ -49,6 +51,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.longThat;
 import static org.mockito.Mockito.any;
@@ -385,6 +388,12 @@ public class IpClientTest {
     private void onInterfaceAddressUpdated(final LinkAddress la, int flags) {
         final RtNetlinkAddressMessage msg =
                 buildRtmAddressMessage(RTM_NEWADDR, la, TEST_IFINDEX, flags);
+        mNetlinkMessageProcessor.processNetlinkMessage(msg, TEST_UNUSED_REAL_TIME /* whenMs */);
+    }
+
+    private void onInterfaceAddressRemoved(final LinkAddress la, int flags) {
+        final RtNetlinkAddressMessage msg =
+                buildRtmAddressMessage(RTM_DELADDR, la, TEST_IFINDEX, flags);
         mNetlinkMessageProcessor.processNetlinkMessage(msg, TEST_UNUSED_REAL_TIME /* whenMs */);
     }
 
@@ -1067,6 +1076,37 @@ public class IpClientTest {
         verify(mDependencies).installPacketFilter(eq(TEST_IFNAME), eq(program), any());
         controller.readPacketFilterRam("test");
         verify(mDependencies).readPacketFilterRam(eq(TEST_IFNAME), any(), any());
+
+        // Fast path should not be set yet (provisioning not succeeded yet)
+        verify(mDependencies, never()).setFastPath(
+                any(), any(), anyShort(), any(), anyBoolean(), any());
+
+        // Complete IPv6 provisioning by updating addresses
+        for (String addr : TEST_LOCAL_ADDRESSES) {
+            onInterfaceAddressUpdated(new LinkAddress(addr), 0 /* flags */);
+        }
+        // IPv6 provisioning is now successful, verify setFastPath is called with IPv6 fast
+        // path enabled and 0.0.0.0 (IPV4_ADDR_ANY) IPv4 address.
+        verify(mDependencies, timeout(TEST_TIMEOUT_MS)).setFastPath(
+                eq(TEST_IFNAME), any(), eq((short) -1), eq(IPV4_ADDR_ANY), eq(true), any());
+
+        // Now add an IPv4 address
+        final LinkAddress ipv4Addr = new LinkAddress(TEST_IPV4_LINKADDRESS);
+        onInterfaceAddressUpdated(ipv4Addr, 0 /* flags */);
+        // Verify setFastPath is called with the IPv4 address and IPv6 fast path enabled
+        verify(mDependencies, timeout(TEST_TIMEOUT_MS)).setFastPath(
+                eq(TEST_IFNAME), any(), eq((short) -1), eq((Inet4Address) ipv4Addr.getAddress()),
+                eq(true), any());
+
+        // Remove addresses to lose provisioning
+        onInterfaceAddressRemoved(ipv4Addr, 0 /* flags */);
+        for (String addr : TEST_LOCAL_ADDRESSES) {
+            onInterfaceAddressRemoved(new LinkAddress(addr), 0 /* flags */);
+        }
+        // Verify setFastPath is called to disable fast path (IPV4_ADDR_ANY and false)
+        verify(mDependencies, timeout(TEST_TIMEOUT_MS)).setFastPath(
+                eq(TEST_IFNAME), any(), eq((short) -1), eq(IPV4_ADDR_ANY), eq(false), any());
+
         verifyShutdown(ipc);
     }
 

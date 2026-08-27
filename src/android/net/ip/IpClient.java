@@ -81,6 +81,7 @@ import static android.system.OsConstants.SOCK_RAW;
 import static com.android.net.module.util.LinkPropertiesUtils.CompareResult;
 import static com.android.net.module.util.NetworkStackConstants.ARP_REPLY;
 import static com.android.net.module.util.NetworkStackConstants.ETHER_BROADCAST;
+import static com.android.net.module.util.NetworkStackConstants.IPV4_ADDR_ANY;
 import static com.android.net.module.util.NetworkStackConstants.IPV6_ADDR_ALL_ROUTERS_MULTICAST;
 import static com.android.net.module.util.NetworkStackConstants.RFC7421_PREFIX_LENGTH;
 import static com.android.net.module.util.NetworkStackConstants.VENDOR_SPECIFIC_IE_ID;
@@ -887,6 +888,11 @@ public class IpClient extends StateMachine {
     private int mMaxDtimMultiplier = DTIM_MULTIPLIER_RESET;
     private ApfCapabilities mCurrentApfCapabilities;
     private byte[] mApfRam = new byte[0];
+    private boolean mIsNonHalApf;
+    @Nullable
+    private Inet4Address mLastFastPathIpv4Address;
+    @Nullable
+    private Boolean mLastFastPathIpv6Enabled;
     private WakeupMessage mIpv6AutoconfTimeoutAlarm = null;
     private boolean mIgnoreNudFailure;
 
@@ -1095,6 +1101,20 @@ public class IpClient extends StateMachine {
          */
         public boolean readPacketFilterRam(String ifName, byte[] output, SharedLog log) {
             return ApfController.readPacketFilterRam(ifName, output, log);
+        }
+
+        /**
+         * Set the APF fast path on the specified interface through Non-HAL API.
+         */
+        public boolean setFastPath(
+                String ifName,
+                @NonNull MacAddress ucastMac,
+                short vlanTag,
+                @NonNull Inet4Address ucastAddr4,
+                boolean enableIpv6Fastpath,
+                SharedLog log) {
+            return ApfController.setFastPath(
+                    ifName, ucastMac, vlanTag, ucastAddr4, enableIpv6Fastpath, log);
         }
 
         /**
@@ -1855,6 +1875,9 @@ public class IpClient extends StateMachine {
 
         mLinkProperties = new LinkProperties();
         mLinkProperties.setInterfaceName(mInterfaceName);
+
+        mLastFastPathIpv4Address = null;
+        mLastFastPathIpv6Enabled = null;
     }
 
     private void recordMetric(final int type) {
@@ -2106,7 +2129,53 @@ public class IpClient extends StateMachine {
             mProvisioningTimeoutAlarm.cancel();
         }
 
+        if (delta == PROV_CHANGE_GAINED_PROVISIONING || delta == PROV_CHANGE_STILL_PROVISIONED) {
+            maybeUpdateFastPath(mLinkProperties);
+        } else if (delta == PROV_CHANGE_LOST_PROVISIONING) {
+            maybeUpdateFastPath(new LinkProperties());
+        }
+
         return delta;
+    }
+
+    @Nullable
+    private static Inet4Address getIpv4Address(final LinkProperties lp) {
+        for (LinkAddress la : lp.getLinkAddresses()) {
+            if (la.getAddress() instanceof Inet4Address) {
+                return (Inet4Address) la.getAddress();
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasAnyIpv6Address(@NonNull final LinkProperties lp) {
+        for (LinkAddress la : lp.getLinkAddresses()) {
+            if (la.isIpv6()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void maybeUpdateFastPath(final LinkProperties lp) {
+        if (!mIsNonHalApf || mInterfaceParams == null) return;
+
+        final Inet4Address ipv4Addr = getIpv4Address(lp);
+        final boolean hasIpv6 = hasAnyIpv6Address(lp);
+        if (Objects.equals(ipv4Addr, mLastFastPathIpv4Address)
+                && Objects.equals(hasIpv6, mLastFastPathIpv6Enabled)) {
+            return;
+        }
+
+        mDependencies.setFastPath(
+                mInterfaceName,
+                mInterfaceParams.macAddr,
+                (short) -1 /* vlanTag */,
+                ipv4Addr != null ? ipv4Addr : IPV4_ADDR_ANY,
+                hasIpv6,
+                mLog);
+        mLastFastPathIpv4Address = ipv4Addr;
+        mLastFastPathIpv6Enabled = hasIpv6;
     }
 
     private LinkProperties assembleLinkProperties() {
@@ -2917,6 +2986,7 @@ public class IpClient extends StateMachine {
         final ApfCapabilities apfCapsFromNonHalApi =
                 mDependencies.getApfCapabilities(mInterfaceName, mLog);
         mLog.log("getting APF capabilities from non-hal API: " + apfCapsFromNonHalApi);
+        mIsNonHalApf = (apfCapsFromNonHalApi != null);
         final ApfCapabilities apfCaps =
                 apfCapsFromNonHalApi != null ? apfCapsFromNonHalApi : apfCapsFromHalApi;
         final ApfFilter.IApfController apfController =
