@@ -650,6 +650,7 @@ public class IpClient extends StateMachine {
         static final String CMD_DUMP_APF_COUNTERS = "dump-counters";
         static final String CMD_GET_APF_CONFIG = "config";
         static final String CMD_SUPPORT_NON_HAL_API = "support-non-hal-api";
+        static final String CMD_SET_FAST_PATH = "fast-path";
 
         static boolean shouldUpdateDataSnapshot(final String cmd) {
             return cmd.equals(CMD_READ_APF_DATA) || cmd.equals(CMD_DUMP_APF_COUNTERS);
@@ -893,6 +894,7 @@ public class IpClient extends StateMachine {
     private Inet4Address mLastFastPathIpv4Address;
     @Nullable
     private Boolean mLastFastPathIpv6Enabled;
+    private boolean mFastPathEnabled = true;
     private WakeupMessage mIpv6AutoconfTimeoutAlarm = null;
     private boolean mIgnoreNudFailure;
 
@@ -1798,6 +1800,21 @@ public class IpClient extends StateMachine {
                     case ApfShellCommands.CMD_GET_APF_CONFIG:
                         result.complete(mApfFilter.getApfConfigMessage());
                         break;
+                    case ApfShellCommands.CMD_SET_FAST_PATH:
+                        if (!mIsNonHalApf) {
+                            throw new IllegalStateException("Non-HAL API is not supported.");
+                        }
+                        if ("on".equals(optarg)) {
+                            mFastPathEnabled = true;
+                        } else if ("off".equals(optarg)) {
+                            mFastPathEnabled = false;
+                        } else {
+                            throw new IllegalArgumentException(
+                                    "Invalid argument: " + optarg + ", expected \"on\" or \"off\"");
+                        }
+                        maybeUpdateFastPath(mLinkProperties);
+                        result.complete("success");
+                        break;
                     default:
                         throw new IllegalArgumentException("Invalid apf command: " + cmd);
                 }
@@ -1878,6 +1895,7 @@ public class IpClient extends StateMachine {
 
         mLastFastPathIpv4Address = null;
         mLastFastPathIpv6Enabled = null;
+        mFastPathEnabled = true;
     }
 
     private void recordMetric(final int type) {
@@ -2160,8 +2178,8 @@ public class IpClient extends StateMachine {
     private void maybeUpdateFastPath(final LinkProperties lp) {
         if (!mIsNonHalApf || mInterfaceParams == null) return;
 
-        final Inet4Address ipv4Addr = getIpv4Address(lp);
-        final boolean hasIpv6 = hasAnyIpv6Address(lp);
+        final Inet4Address ipv4Addr = mFastPathEnabled ? getIpv4Address(lp) : null;
+        final boolean hasIpv6 = mFastPathEnabled && hasAnyIpv6Address(lp);
         if (Objects.equals(ipv4Addr, mLastFastPathIpv4Address)
                 && Objects.equals(hasIpv6, mLastFastPathIpv6Enabled)) {
             return;
