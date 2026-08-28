@@ -667,6 +667,9 @@ public class NetworkStackService extends Service {
                 pw.println(
                         "        return \"true\" if the APF non-HAL API is supported, \"false\" "
                                 + "otherwise.");
+                pw.println("      fast-path <on|off>");
+                pw.println(
+                        "        turn on/off the APF fast path via non-HAL API.");
             }
 
             private void captureShellCommand(

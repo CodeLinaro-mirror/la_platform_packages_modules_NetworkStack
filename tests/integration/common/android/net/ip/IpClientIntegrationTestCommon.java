@@ -236,7 +236,6 @@ import com.android.networkstack.util.NetworkStackUtils;
 import com.android.server.NetworkStackService.NetworkStackServiceManager;
 import com.android.testutils.CompatUtil;
 import com.android.testutils.ConnectivityDiagnosticsCollector;
-import com.android.testutils.DevSdkIgnoreRule;
 import com.android.testutils.DevSdkIgnoreRule.IgnoreUpTo;
 import com.android.testutils.DevSdkIgnoreRunner;
 import com.android.testutils.HandlerUtils;
@@ -338,8 +337,6 @@ public abstract class IpClientIntegrationTestCommon {
     // properly set the flags, so the SetFlagsRule is part of the IpClientSignatureTest subclass.
     // The IpClientRootTest uses a custom rule that optionally skips tests based on the @EnableFlags
     // values without actually enabling them (similar to the existing CheckFlagsRule).
-    @Rule
-    public final DevSdkIgnoreRule mIgnoreRule = new DevSdkIgnoreRule();
     @Rule
     public final TestName mTestNameRule = new TestName();
 
