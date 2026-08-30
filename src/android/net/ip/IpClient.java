@@ -849,7 +849,6 @@ public class IpClient extends StateMachine {
     private final int mNudFailureCountWeeklyThreshold;
 
     // Experiment flags read from device config.
-    private final boolean mIsAcceptRaMinLftEnabled;
     private final boolean mEnableApfPollingCounters;
     private final boolean mEnableApf;
     private final boolean mApfHandleArpOffload;
@@ -1211,19 +1210,13 @@ public class IpClient extends StateMachine {
                 DEFAULT_APF_COUNTER_POLLING_INTERVAL_SECS) * DateUtils.SECOND_IN_MILLIS;
         mEnableApfPollingCounters = mDependencies.isFeatureEnabled(context,
                 APF_POLLING_COUNTERS_VERSION);
-        mIsAcceptRaMinLftEnabled =
-                SdkLevel.isAtLeastV()
-                        || com.android.networkstack.flags.Flags.ipclientIgnoreLowRaLifetime();
         mEnableApf = mDependencies.isFeatureNotChickenedOut(mContext, APF_ENABLE);
         mApfHandleArpOffload = mDependencies.isFeatureNotChickenedOut(
                 mContext, APF_HANDLE_ARP_OFFLOAD);
         mApfHandleNdOffload = mDependencies.isFeatureNotChickenedOut(
                 mContext, APF_HANDLE_ND_OFFLOAD);
-        // TODO: turn on APF mDNS offload on handhelds.
         mIsTvDevice = context.getPackageManager().hasSystemFeature(FEATURE_LEANBACK);
-        mApfHandleMdnsOffload =
-                SdkLevel.isAtLeastB() && (mIsTvDevice
-                        || com.android.networkstack.flags.Flags.apfHandleMdnsAdvertisingOffload());
+        mApfHandleMdnsOffload = SdkLevel.isAtLeastB();
         mApfHandleMdnsReplyFilter =
                 SdkLevel.isAtLeastB()
                     && com.android.networkstack.flags.Flags.apfHandleMdnsReplyFilter();
@@ -2916,8 +2909,7 @@ public class IpClient extends StateMachine {
         setIpv6Sysctl(ACCEPT_RA, 2);
         setIpv6Sysctl(ACCEPT_RA_DEFRTR, 1);
         maybeRestoreDadTransmits();
-        if (mIsAcceptRaMinLftEnabled
-                && mDependencies.hasIpv6Sysctl(mInterfaceName, ACCEPT_RA_MIN_LFT)) {
+        if (mDependencies.hasIpv6Sysctl(mInterfaceName, ACCEPT_RA_MIN_LFT)) {
             setIpv6Sysctl(ACCEPT_RA_MIN_LFT, 0 /* sysctl default */);
         }
         if (mDependencies.hasIpv6Sysctl(mInterfaceName, RA_HONOR_PIO_PFLAG)) {
@@ -3044,11 +3036,8 @@ public class IpClient extends StateMachine {
         // The RDNSS option is not processed by the kernel, so lifetime filtering
         // can occur independent of kernel support for accept_ra_min_lft.
         apfConfig.minRdnssLifetimeSec = mAcceptRaMinLft;
-        // Check the feature flag first before reading IPv6 sysctl, which can prevent from
-        // triggering a potential kernel bug about the sysctl.
         // TODO: add unit test to check if the setIpv6Sysctl() is called or not.
-        if (mIsAcceptRaMinLftEnabled
-                && mDependencies.hasIpv6Sysctl(mInterfaceName, ACCEPT_RA_MIN_LFT)) {
+        if (mDependencies.hasIpv6Sysctl(mInterfaceName, ACCEPT_RA_MIN_LFT)) {
             setIpv6Sysctl(ACCEPT_RA_MIN_LFT, mAcceptRaMinLft);
             final Integer acceptRaMinLft = getIpv6Sysctl(ACCEPT_RA_MIN_LFT);
             apfConfig.acceptRaMinLft = acceptRaMinLft == null ? 0 : acceptRaMinLft;
