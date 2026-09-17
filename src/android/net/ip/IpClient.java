@@ -181,6 +181,7 @@ import com.android.net.module.util.DeviceConfigUtils;
 import com.android.net.module.util.HandlerUtils;
 import com.android.net.module.util.InterfaceParams;
 import com.android.net.module.util.LinkPropertiesUtils;
+import com.android.net.module.util.SdkUtil;
 import com.android.net.module.util.SharedLog;
 import com.android.net.module.util.SocketUtils;
 import com.android.net.module.util.TerribleErrorLog;
@@ -1218,8 +1219,9 @@ public class IpClient extends StateMachine {
         mIsTvDevice = context.getPackageManager().hasSystemFeature(FEATURE_LEANBACK);
         mApfHandleMdnsOffload = SdkLevel.isAtLeastB();
         mApfHandleMdnsReplyFilter =
-                SdkLevel.isAtLeastB()
-                    && com.android.networkstack.flags.Flags.apfHandleMdnsReplyFilter();
+                SdkUtil.isAtLeast26Q4()
+                    || (SdkLevel.isAtLeastB()
+                        && com.android.networkstack.flags.Flags.apfHandleMdnsReplyFilter());
         mApfHandleGarpFilter =
                 com.android.networkstack.flags.Flags.apfHandleGarpFilter();
         mApfHandleIgmpOffload =
